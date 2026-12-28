@@ -322,7 +322,13 @@
       if (!Number.isFinite(actual)) {
         comparativa.className = 'comparativa igual';
         comparativa.textContent =
-          `Último: ${fmtEur(ultimo.precio)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTexto}`; return; }  const diff = actual - ultimo.precio; const pct = ultimo.precio > 0 ? (diff / ultimo.precio) * 100 : 0; const etiquetaSuper = superActual ? ` en ${superActual}` : '';
+          `Último: ${fmtEur(ultimo.precio)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTexto}`;
+        return;
+      }
+
+      const diff = actual - ultimo.precio;
+      const pct = ultimo.precio > 0 ? (diff / ultimo.precio) * 100 : 0;
+      const etiquetaSuper = superActual ? ` en ${superActual}` : '';
 
       if (Math.abs(diff) < 0.005) {
         comparativa.className = 'comparativa igual';
@@ -334,7 +340,34 @@
       } else {
         comparativa.className = 'comparativa baja';
         comparativa.textContent =
-          `▼ Más barato${etiquetaSuper}: ${fmtEur(diff)} (${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${minTexto}.`; } }  document.getElementById('btnCamara').addEventListener('click', async () => { if (!('BarcodeDetector' in window)) { estado.textContent = 'BarcodeDetector no disponible aquí; escribe o pega el código.'; return; } try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); video.srcObject = stream; video.style.display = 'block'; await video.play(); document.getElementById('btnCamara').style.display = 'none'; document.getElementById('btnDetener').style.display = 'inline-flex'; estado.textContent = 'Apunta al código de barras...'; escaneando = true; const detector = new BarcodeDetector(); const loop = async () => { if (!escaneando) return; try { const res = await detector.detect(video); if (res.length) { const val = res[0].rawValue.trim(); if (inputCodigo.value !== val) { inputCodigo.value = val; estado.textContent = `Leído: ${val}`;
+          `▼ Más barato${etiquetaSuper}: ${fmtEur(diff)} (${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${minTexto}.`;
+      }
+    }
+
+    document.getElementById('btnCamara').addEventListener('click', async () => {
+      if (!('BarcodeDetector' in window)) {
+        estado.textContent = 'BarcodeDetector no disponible aquí; escribe o pega el código.';
+        return;
+      }
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
+        video.srcObject = stream;
+        video.style.display = 'block';
+        await video.play();
+        document.getElementById('btnCamara').style.display = 'none';
+        document.getElementById('btnDetener').style.display = 'inline-flex';
+        estado.textContent = 'Apunta al código de barras...';
+        escaneando = true;
+        const detector = new BarcodeDetector();
+        const loop = async () => {
+          if (!escaneando) return;
+          try {
+            const res = await detector.detect(video);
+            if (res.length) {
+              const val = res[0].rawValue.trim();
+              if (inputCodigo.value !== val) {
+                inputCodigo.value = val;
+                estado.textContent = `Leído: ${val}`;
                 actualizarComparativa();
                 inputPrecio.focus();
               }
@@ -433,4 +466,72 @@
       for (const [clave, item] of Object.entries(datos)) {
         const ordenadas = lecturasOrdenadas(item.lecturas || []);
         const titulo = item.nombre ? `${item.nombre} (\`${clave}\`)` : `\`${clave}\``;
-        md += `## ${titulo}\n\n| Fecha | Supermercado | Importe |\n|
+        md += `## ${titulo}\n\n| Fecha | Supermercado | Importe |\n|---|---|---|\n`;
+        ordenadas.forEach(e => {
+          md += `| ${fmtFecha(e.ts)} | ${e.supermercado || '-'} | ${fmtEur(e.precio)} |\n`;
+        });
+        md += '\n';
+      }
+      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `precios-${new Date().toISOString().slice(0, 10)}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('inputMd').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const texto = await file.text();
+      const bloques = texto.split(/^##\s+/m).slice(1);
+      let importados = 0;
+
+      for (const b of bloques) {
+        const mCod = b.match(/`([^`]+)`/);
+        if (!mCod) continue;
+        const clave = norm(mCod[1]);
+        const lineaTitulo = b.split('\n')[0] || '';
+        const mNombre = lineaTitulo.match(/^([^(]+?)(?:\s*\(`)?/);
+        const nombre = limpiarTexto(mNombre && mNombre[1] !== '`' ? mNombre[1] : '');
+
+        if (!datos[clave]) datos[clave] = { nombre: '', lecturas: [] };
+        if (nombre && !datos[clave].nombre) datos[clave].nombre = nombre;
+
+        const filas = [...b.matchAll(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/gm)];
+        for (const f of filas) {
+          if (f[1].includes('Fecha') || f[1].includes('---')) continue;
+          const supermercado = f[2].trim() === '-' ? '' : limpiarTexto(f[2]);
+          const num = parseFloat(f[3].replace(/[^\d,.-]/g, '').replace(',', '.'));
+          if (!Number.isFinite(num)) continue;
+          const partes = f[1].match(/(\d{2})\/(\d{2})\/(\d{4}),?\s*(\d{2}):(\d{2})/);
+          const ts = partes
+            ? new Date(+partes[3], +partes[2] - 1, +partes[1], +partes[4], +partes[5]).getTime()
+            : Date.now();
+          const existe = datos[clave].lecturas.some(
+            x => x.ts === ts && Math.abs(x.precio - num) < 0.005 && (x.supermercado || '') === supermercado
+          );
+          if (!existe) {
+            datos[clave].lecturas.push({ ts, precio: num, supermercado });
+            importados++;
+          }
+        }
+      }
+
+      guardarStorage();
+      render();
+      estado.textContent = `Importadas ${importados} lectura(s) desde ${file.name}.`;
+      e.target.value = '';
+    });
+
+    document.getElementById('btnLimpiar').addEventListener('click', () => {
+      if (confirm('¿Borrar todo el histórico local?')) {
+        datos = {};
+        localStorage.removeItem(KEY);
+        render();
+      }
+    });
+  </script>
+</body>
+</html>
