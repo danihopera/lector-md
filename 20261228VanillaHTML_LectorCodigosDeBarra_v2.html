@@ -19,7 +19,7 @@
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg);
       color: var(--text);
-      max-width: 720px;
+      max-width: 740px;
       margin: 1.5rem auto;
       padding: 0 1rem;
       line-height: 1.45;
@@ -45,7 +45,7 @@
       grid-template-columns: 1.6fr 1fr;
       gap: 0.75rem;
     }
-    @media (max-width: 540px) { .fila { grid-template-columns: 1fr; } }
+    @media (max-width: 560px) { .fila { grid-template-columns: 1fr; } }
     label {
       display: block;
       font-size: 0.85rem;
@@ -108,6 +108,7 @@
       gap: 0.5rem;
       flex-wrap: wrap;
     }
+    .sub-prod { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
     table {
       width: 100%;
       border-collapse: collapse;
@@ -149,6 +150,19 @@
       </div>
     </div>
 
+    <div class="fila">
+      <div>
+        <label for="producto">Nombre del producto (desplegable / libre)</label>
+        <input type="text" id="producto" list="listaProductos" placeholder="Ej. Leche entera 1L">
+        <datalist id="listaProductos"></datalist>
+      </div>
+      <div>
+        <label for="supermercado">Supermercado (desplegable / libre)</label>
+        <input type="text" id="supermercado" list="listaSupermercados" placeholder="Ej. Mercadona">
+        <datalist id="listaSupermercados"></datalist>
+      </div>
+    </div>
+
     <div id="comparativa" class="comparativa"></div>
 
     <div class="botones">
@@ -174,16 +188,21 @@
   </div>
 
   <script>
-    const KEY = 'historico_precios_v2';
+    const KEY = 'historico_precios_v3';
     const video = document.getElementById('video');
     const estado = document.getElementById('estado');
     const inputCodigo = document.getElementById('codigo');
     const inputPrecio = document.getElementById('precio');
+    const inputProducto = document.getElementById('producto');
+    const inputSuper = document.getElementById('supermercado');
+    const listaProductos = document.getElementById('listaProductos');
+    const listaSupermercados = document.getElementById('listaSupermercados');
     const comparativa = document.getElementById('comparativa');
     const selectOrden = document.getElementById('orden');
     const lista = document.getElementById('lista');
 
-    let datos = cargar();
+    // Estructura: { [codigoNorm]: { nombre: string, lecturas: [ { ts, precio, supermercado } ] } }
+    let datos = normalizarEstructura(cargar());
     let stream = null;
     let escaneando = false;
 
@@ -198,12 +217,36 @@
       }
     }
 
+    function normalizarEstructura(raw) {
+      const out = {};
+      for (const [k, v] of Object.entries(raw || {})) {
+        if (Array.isArray(v)) {
+          out[k] = { nombre: '', lecturas: v };
+        } else if (v && Array.isArray(v.lecturas)) {
+          out[k] = { nombre: v.nombre || '', lecturas: v.lecturas };
+        }
+      }
+      return out;
+    }
+
     function guardarStorage() {
       try { localStorage.setItem(KEY, JSON.stringify(datos)); } catch (_) {}
     }
 
     function norm(cod) {
       return (cod || '').trim().replace(/\s+/g, '').toLowerCase();
+    }
+
+    function limpiarTexto(txt) {
+      return (txt || '').trim().replace(/\s+/g, ' ');
+    }
+
+    function esc(txt) {
+      return String(txt || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
     }
 
     function fmtEur(n) {
@@ -217,6 +260,28 @@
       });
     }
 
+    function actualizarDatalists() {
+      const nombres = new Set();
+      const supers = new Set();
+
+      for (const item of Object.values(datos)) {
+        if (item.nombre) nombres.add(item.nombre);
+        for (const l of item.lecturas || []) {
+          if (l.supermercado) supers.add(l.supermercado);
+        }
+      }
+
+      listaProductos.innerHTML = [...nombres]
+        .sort((a, b) => a.localeCompare(b, 'es'))
+        .map(n => `<option value="${esc(n)}"></option>`)
+        .join('');
+
+      listaSupermercados.innerHTML = [...supers]
+        .sort((a, b) => a.localeCompare(b, 'es'))
+        .map(s => `<option value="${esc(s)}"></option>`)
+        .join('');
+    }
+
     function lecturasOrdenadas(entries) {
       const modo = selectOrden.value;
       return [...entries].sort((a, b) => {
@@ -228,65 +293,48 @@
       });
     }
 
+    function obtenerMinimo(entries) {
+      return entries.reduce((min, e) => (e.precio < min.precio ? e : min), entries[0]);
+    }
+
     function actualizarComparativa() {
       const clave = norm(inputCodigo.value);
-      const entries = datos[clave];
+      const item = datos[clave];
+      const entries = item ? item.lecturas : [];
       if (!clave || !entries || entries.length === 0) {
         comparativa.style.display = 'none';
         comparativa.className = 'comparativa';
         return;
       }
 
-      const ordenadasPorFecha = [...entries].sort((a, b) => b.ts - a.ts);
-      const ultimo = ordenadasPorFecha[0];
-      const minimo = Math.min(...entries.map(e => e.precio));
-      const actual = parseFloat(inputPrecio.value);
+      if (item.nombre && !inputProducto.value.trim()) {
+        inputProducto.value = item.nombre;
+      }
+
+      const porFecha = [...entries].sort((a, b) => b.ts - a.ts);
+      const ultimo = porFecha[0];
+      const minEntry = obtenerMinimo(entries);
+      const actual = parseFloat(String(inputPrecio.value).replace(',', '.'));
+      const superActual = limpiarTexto(inputSuper.value);
+      const minTexto = `${fmtEur(minEntry.precio)}${minEntry.supermercado ? ` en ${minEntry.supermercado}` : ''}`;
 
       comparativa.style.display = 'block';
       if (!Number.isFinite(actual)) {
         comparativa.className = 'comparativa igual';
-        comparativa.textContent = `Último: ${fmtEur(ultimo.precio)} (${fmtFecha(ultimo.ts)}) · Mínimo visto: ${fmtEur(minimo)}`;
-        return;
-      }
+        comparativa.textContent =
+          `Último: ${fmtEur(ultimo.precio)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTexto}`; return; }  const diff = actual - ultimo.precio; const pct = ultimo.precio > 0 ? (diff / ultimo.precio) * 100 : 0; const etiquetaSuper = superActual ? ` en ${superActual}` : '';
 
-      const diff = actual - ultimo.precio;
-      const pct = ultimo.precio > 0 ? (diff / ultimo.precio) * 100 : 0;
       if (Math.abs(diff) < 0.005) {
         comparativa.className = 'comparativa igual';
-        comparativa.textContent = `Igual que el último (${fmtEur(ultimo.precio)}). Mínimo: ${fmtEur(minimo)}.`;
+        comparativa.textContent = `Igual que el último (${fmtEur(ultimo.precio)})${etiquetaSuper}. Mínimo: ${minTexto}.`;
       } else if (diff > 0) {
         comparativa.className = 'comparativa sube';
-        comparativa.textContent = `▲ Más caro: +${fmtEur(diff)} (+${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${fmtEur(minimo)}.`;
+        comparativa.textContent =
+          `▲ Más caro${etiquetaSuper}: +${fmtEur(diff)} (+${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${minTexto}.`;
       } else {
         comparativa.className = 'comparativa baja';
-        comparativa.textContent = `▼ Más barato: ${fmtEur(diff)} (${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${fmtEur(minimo)}.`;
-      }
-    }
-
-    document.getElementById('btnCamara').addEventListener('click', async () => {
-      if (!('BarcodeDetector' in window)) {
-        estado.textContent = 'BarcodeDetector no disponible aquí; escribe o pega el código.';
-        return;
-      }
-      try {
-        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } });
-        video.srcObject = stream;
-        video.style.display = 'block';
-        await video.play();
-        document.getElementById('btnCamara').style.display = 'none';
-        document.getElementById('btnDetener').style.display = 'inline-flex';
-        estado.textContent = 'Apunta al código de barras...';
-        escaneando = true;
-        const detector = new BarcodeDetector();
-        const loop = async () => {
-          if (!escaneando) return;
-          try {
-            const res = await detector.detect(video);
-            if (res.length) {
-              const val = res[0].rawValue.trim();
-              if (inputCodigo.value !== val) {
-                inputCodigo.value = val;
-                estado.textContent = `Leído: ${val}`;
+        comparativa.textContent =
+          `▼ Más barato${etiquetaSuper}: ${fmtEur(diff)} (${pct.toFixed(1)}%) frente al último (${fmtEur(ultimo.precio)}). Mínimo: ${minTexto}.`; } }  document.getElementById('btnCamara').addEventListener('click', async () => { if (!('BarcodeDetector' in window)) { estado.textContent = 'BarcodeDetector no disponible aquí; escribe o pega el código.'; return; } try { stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'environment' } }); video.srcObject = stream; video.style.display = 'block'; await video.play(); document.getElementById('btnCamara').style.display = 'none'; document.getElementById('btnDetener').style.display = 'inline-flex'; estado.textContent = 'Apunta al código de barras...'; escaneando = true; const detector = new BarcodeDetector(); const loop = async () => { if (!escaneando) return; try { const res = await detector.detect(video); if (res.length) { const val = res[0].rawValue.trim(); if (inputCodigo.value !== val) { inputCodigo.value = val; estado.textContent = `Leído: ${val}`;
                 actualizarComparativa();
                 inputPrecio.focus();
               }
@@ -312,46 +360,67 @@
     document.getElementById('btnGuardar').addEventListener('click', () => {
       const clave = norm(inputCodigo.value);
       const precio = parseFloat(String(inputPrecio.value).replace(',', '.'));
+      const nombre = limpiarTexto(inputProducto.value);
+      const supermercado = limpiarTexto(inputSuper.value);
+
       if (!clave || !Number.isFinite(precio) || precio < 0) {
         alert('Indica un código y un precio válido.');
         return;
       }
-      if (!datos[clave]) datos[clave] = [];
-      datos[clave].push({ ts: Date.now(), precio });
+      if (!datos[clave]) datos[clave] = { nombre: '', lecturas: [] };
+      if (nombre) datos[clave].nombre = nombre;
+
+      datos[clave].lecturas.push({ ts: Date.now(), precio, supermercado });
       guardarStorage();
       render();
+
       inputCodigo.value = '';
       inputPrecio.value = '';
+      inputProducto.value = '';
       comparativa.style.display = 'none';
       inputCodigo.focus();
     });
 
     inputCodigo.addEventListener('input', actualizarComparativa);
     inputPrecio.addEventListener('input', actualizarComparativa);
+    inputSuper.addEventListener('input', actualizarComparativa);
     selectOrden.addEventListener('change', render);
 
     function render() {
+      actualizarDatalists();
       const claves = Object.keys(datos);
       if (claves.length === 0) {
         lista.innerHTML = '<p style="color:var(--muted); margin-top:0.75rem;">Aún no hay productos guardados.</p>';
         return;
       }
+
       lista.innerHTML = claves.map(clave => {
-        const entries = datos[clave] || [];
+        const item = datos[clave];
+        const entries = item.lecturas || [];
+        if (entries.length === 0) return '';
         const porFecha = [...entries].sort((a, b) => b.ts - a.ts);
         const ultimo = porFecha[0];
-        const min = Math.min(...entries.map(e => e.precio));
+        const minEntry = obtenerMinimo(entries);
         const filas = lecturasOrdenadas(entries)
-          .map(e => `<tr><td>${fmtFecha(e.ts)}</td><td>${fmtEur(e.precio)}</td></tr>`)
+          .map(e => `
+            <tr>
+              <td>${esc(fmtFecha(e.ts))}</td>
+              <td>${esc(e.supermercado || '—')}</td>
+              <td>${esc(fmtEur(e.precio))}</td>
+            </tr>
+          `)
           .join('');
         return `
           <div class="producto">
             <div class="cab-prod">
-              <strong><code>${clave}</code></strong>
-              <span>Último: <strong>${fmtEur(ultimo.precio)}</strong> · Mín: ${fmtEur(min)}</span>
+              <div>
+                <strong>${esc(item.nombre || 'Sin nombre')}</strong>
+                <div class="sub-prod"><code>${esc(clave)}</code></div>
+              </div>
+              <span>Último: <strong>${esc(fmtEur(ultimo.precio))}</strong> · Mín: ${esc(fmtEur(minEntry.precio))}${minEntry.supermercado ? ` (${esc(minEntry.supermercado)})` : ''}</span>
             </div>
             <table>
-              <thead><tr><th>Fecha</th><th>Importe</th></tr></thead>
+              <thead><tr><th>Fecha</th><th>Supermercado</th><th>Importe</th></tr></thead>
               <tbody>${filas}</tbody>
             </table>
           </div>
@@ -361,61 +430,7 @@
 
     document.getElementById('btnExportar').addEventListener('click', () => {
       let md = '# Histórico de precios\n\n';
-      for (const [clave, entries] of Object.entries(datos)) {
-        const ordenadas = lecturasOrdenadas(entries);
-        md += `## \`${clave}\`\n\n| Fecha | Importe |\n|---|---|\n`;
-        ordenadas.forEach(e => { md += `| ${fmtFecha(e.ts)} | ${fmtEur(e.precio)} |\n`; });
-        md += '\n';
-      }
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `precios-${new Date().toISOString().slice(0, 10)}.md`;
-      a.click();
-      URL.revokeObjectURL(url);
-    });
-
-    document.getElementById('inputMd').addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const texto = await file.text();
-      const bloques = texto.split(/^##\s+`/m).slice(1);
-      let importados = 0;
-      for (const b of bloques) {
-        const mCod = b.match(/^([^`]+)`/);
-        if (!mCod) continue;
-        const clave = norm(mCod[1]);
-        if (!datos[clave]) datos[clave] = [];
-        const filas = [...b.matchAll(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/gm)];
-        for (const f of filas) {
-          if (f[1].includes('Fecha') || f[1].includes('---')) continue;
-          const num = parseFloat(f[2].replace(/[^\d,.-]/g, '').replace(',', '.'));
-          if (!Number.isFinite(num)) continue;
-          const partes = f[1].match(/(\d{2})\/(\d{2})\/(\d{4}),?\s*(\d{2}):(\d{2})/);
-          const ts = partes
-            ? new Date(+partes[3], +partes[2] - 1, +partes[1], +partes[4], +partes[5]).getTime()
-            : Date.now();
-          const existe = datos[clave].some(x => x.ts === ts && Math.abs(x.precio - num) < 0.005);
-          if (!existe) {
-            datos[clave].push({ ts, precio: num });
-            importados++;
-          }
-        }
-      }
-      guardarStorage();
-      render();
-      estado.textContent = `Importadas ${importados} lectura(s) desde ${file.name}.`;
-      e.target.value = '';
-    });
-
-    document.getElementById('btnLimpiar').addEventListener('click', () => {
-      if (confirm('¿Borrar todo el histórico local?')) {
-        datos = {};
-        localStorage.removeItem(KEY);
-        render();
-      }
-    });
-  </script>
-</body>
-</html>
+      for (const [clave, item] of Object.entries(datos)) {
+        const ordenadas = lecturasOrdenadas(item.lecturas || []);
+        const titulo = item.nombre ? `${item.nombre} (\`${clave}\`)` : `\`${clave}\``;
+        md += `## ${titulo}\n\n| Fecha | Supermercado | Importe |\n|
