@@ -1,0 +1,484 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Escáner de Códigos y Precios a Markdown v2</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --card: #1e293b;
+      --text: #f8fafc;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --warn: #f59e0b;
+      --border: #334155;
+    }
+    body {
+      font-family: system-ui, -apple-system, sans-serif;
+      background-color: var(--bg);
+      color: var(--text);
+      max-width: 720px;
+      margin: 2rem auto;
+      padding: 0 1rem;
+      line-height: 1.5;
+    }
+    .panel {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1.25rem;
+      margin-bottom: 1.5rem;
+    }
+    video {
+      width: 100%;
+      max-height: 280px;
+      background: #000;
+      border-radius: 6px;
+      object-fit: cover;
+      display: none;
+    }
+    label {
+      display: block;
+      font-size: 0.85rem;
+      color: #94a3b8;
+      margin: 0.75rem 0 0.25rem;
+    }
+    .fila-2 {
+      display: grid;
+      grid-template-columns: 2fr 1fr;
+      gap: 0.75rem;
+    }
+    @media (max-width: 560px) {
+      .fila-2 { grid-template-columns: 1fr; }
+    }
+    input, textarea {
+      width: 100%;
+      box-sizing: border-box;
+      background: var(--bg);
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 0.6rem;
+      font-family: inherit;
+      font-size: 1rem;
+    }
+    textarea { min-height: 85px; resize: vertical; }
+    .botones {
+      display: flex;
+      gap: 0.75rem;
+      margin-top: 1rem;
+      flex-wrap: wrap;
+    }
+    button, .btn-file {
+      background: var(--accent);
+      color: #0f172a;
+      border: none;
+      padding: 0.6rem 1.1rem;
+      border-radius: 6px;
+      font-weight: 600;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      font-size: 0.95rem;
+    }
+    button.secundario, .btn-file.secundario { background: var(--border); color: var(--text); }
+    button.descargar { background: var(--success); color: #052e16; }
+    pre {
+      background: var(--bg);
+      padding: 1rem;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      white-space: pre-wrap;
+      font-size: 0.88rem;
+      max-height: 340px;
+      overflow-y: auto;
+    }
+    .aviso { color: #fbbf24; font-size: 0.9rem; margin-top: 0.5rem; }
+    .info-match {
+      display: none;
+      margin-top: 0.6rem;
+      padding: 0.65rem 0.8rem;
+      border-radius: 8px;
+      border: 1px solid var(--accent);
+      background: rgba(56, 189, 248, 0.12);
+      font-size: 0.9rem;
+    }
+  </style>
+</head>
+<body>
+
+  <div class="panel">
+    <div class="botones" style="margin-top: 0;">
+      <button id="btnCamara">📷 Activar cámara</button>
+      <button id="btnDetener" class="secundario" style="display:none;">⏹ Detener</button>
+      <label class="btn-file secundario" style="margin: 0;">
+        📂 Cargar .md previo
+        <input type="file" id="inputMd" accept=".md,.markdown,.txt" style="display:none;">
+      </label>
+    </div>
+    <p id="estadoCamara" class="aviso"></p>
+    <video id="video" playsinline></video>
+
+    <div class="fila-2">
+      <div>
+        <label for="codigo">Código de barras</label>
+        <input type="text" id="codigo" placeholder="Ej. 8412345678901" autofocus>
+      </div>
+      <div>
+        <label for="precio">Precio</label>
+        <input type="text" id="precio" placeholder="Ej. 2,45 €">
+      </div>
+    </div>
+
+    <div id="infoMatch" class="info-match"></div>
+
+    <label for="notas">Texto libre / Observaciones</label>
+    <textarea id="notas" placeholder="Supermercado, oferta, formato, etc..."></textarea>
+
+    <div class="botones">
+      <button id="btnAgregar">➕ Guardar anotación</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <strong>Vista previa del archivo Markdown (.md)</strong>
+    <pre id="vistaPrevia"># Registro de códigos y precios&#10;&#10;*Aún no hay entradas registradas.*</pre>
+    <div class="botones">
+      <button id="btnDescargar" class="descargar">💾 Descargar .md</button>
+      <button id="btnLimpiar" class="secundario">🗑️ Limpiar todo</button>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'lector_md_precios_v1';
+    const video = document.getElementById('video');
+    const btnCamara = document.getElementById('btnCamara');
+    const btnDetener = document.getElementById('btnDetener');
+    const estadoCamara = document.getElementById('estadoCamara');
+    const inputCodigo = document.getElementById('codigo');
+    const inputPrecio = document.getElementById('precio');
+    const inputNotas = document.getElementById('notas');
+    const infoMatch = document.getElementById('infoMatch');
+    const vistaPrevia = document.getElementById('vistaPrevia');
+
+    let stream = null;
+    let escaneando = false;
+    // Cada elemento: { codigo, precioActual, historial: [ { fecha, precio, notas } ] }
+    let productos = cargarStorage();
+
+    renderizar();
+
+    function normalizarCodigo(codigo) {
+      return (codigo || '').trim().replace(/\s+/g, ' ').toLowerCase();
+    }
+
+    function cargarStorage() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        const parsed = raw ? JSON.parse(raw) : [];
+        return Array.isArray(parsed) ? parsed : [];
+      } catch (_) {
+        return [];
+      }
+    }
+
+    function guardarStorage() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(productos));
+      } catch (_) {}
+    }
+
+    function buscarProducto(codigo) {
+      const clave = normalizarCodigo(codigo);
+      if (!clave) return null;
+      return productos.find(p => normalizarCodigo(p.codigo) === clave) || null;
+    }
+
+    function actualizarAvisoMatch() {
+      const prod = buscarProducto(inputCodigo.value);
+      if (!prod || prod.historial.length === 0) {
+        infoMatch.style.display = 'none';
+        infoMatch.textContent = '';
+        return;
+      }
+      const ultimo = prod.historial[prod.historial.length - 1];
+      infoMatch.style.display = 'block';
+      infoMatch.textContent =
+        `ℹ️ Código ya existente (${prod.historial.length} anotación/es). ` +
+        `Última fecha: ${ultimo.fecha}` +
+        (ultimo.precio ? ` · Precio: ${ultimo.precio}` : '') +
+        `. La nueva anotación se insertará justo encima de esa fecha.`;
+    }
+
+    function formatearFechaActual() {
+      return new Date().toLocaleString('es-ES', {
+        year: 'numeric', month: '2-digit', day: '2-digit',
+        hour: '2-digit', minute: '2-digit', second: '2-digit'
+      });
+    }
+
+    // 1. Escaneo con API nativa BarcodeDetector
+    btnCamara.addEventListener('click', async () => {
+      if (!('BarcodeDetector' in window)) {
+        estadoCamara.textContent = '⚠️ Tu navegador no soporta BarcodeDetector nativo (usa Chrome, Edge o Android, o introduce el código manualmente).';
+        return;
+      }
+
+      try {
+        stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: 'environment' }
+        });
+        video.srcObject = stream;
+        video.style.display = 'block';
+        await video.play();
+
+        btnCamara.style.display = 'none';
+        btnDetener.style.display = 'inline-block';
+        estadoCamara.textContent = 'Apunta un código de barras a la cámara...';
+        escaneando = true;
+
+        const detector = new BarcodeDetector();
+        detectarBucle(detector);
+      } catch (err) {
+        estadoCamara.textContent = '❌ No se pudo acceder a la cámara: ' + err.message;
+      }
+    });
+
+    async function detectarBucle(detector) {
+      if (!escaneando) return;
+      try {
+        const codigos = await detector.detect(video);
+        if (codigos.length > 0) {
+          const valor = codigos[0].rawValue;
+          if (inputCodigo.value !== valor) {
+            inputCodigo.value = valor;
+            actualizarAvisoMatch();
+            estadoCamara.textContent = `✅ Código leído (${codigos[0].format}): ${valor}`;
+            inputPrecio.focus();
+          }
+        }
+      } catch (_) {}
+      requestAnimationFrame(() => detectarBucle(detector));
+    }
+
+    btnDetener.addEventListener('click', () => {
+      escaneando = false;
+      if (stream) stream.getTracks().forEach(t => t.stop());
+      video.style.display = 'none';
+      btnCamara.style.display = 'inline-block';
+      btnDetener.style.display = 'none';
+      estadoCamara.textContent = '';
+    });
+
+    // 2. Generar Markdown: inserta la anotación nueva JUSTO ENCIMA de la última fecha
+    function generarMarkdown() {
+      if (productos.length === 0) {
+        return '# Registro de códigos y precios\n\n*Aún no hay entradas registradas.*';
+      }
+
+      let md = `# Registro de códigos y precios\n\n`;
+      productos.forEach((prod, index) => {
+        md += `## ${index + 1}. Código: \`${prod.codigo}\`\n`;
+        if (prod.precioActual) {
+          md += `- **Último precio:** ${prod.precioActual}\n`;
+        }
+        md += `\n`;
+
+        // historial[length - 1] es la última fecha; insertamos la nueva anotación justo encima
+        const hist = prod.historial || [];
+        if (hist.length > 0) {
+          const anteriores = hist.slice(0, -1);
+          const ultima = hist[hist.length - 1];
+
+          anteriores.forEach(entry => {
+            md += formatearEntradaMd(entry);
+          });
+
+          // Si hay más de 1 entrada, la penúltima ya quedó encima de la última;
+          // en el flujo de carga, si la última es la de referencia, el orden en el .md es:
+          // [anteriores] -> [anotación insertada encima de la última] -> [última fecha]
+          md += formatearEntradaMd(ultima);
+        }
+
+        md += `---\n\n`;
+      });
+      return md.trim() + '\n';
+    }
+
+    function formatearEntradaMd(entry) {
+      let bloque = `- **Fecha y hora:** ${entry.fecha}`;
+      if (entry.precio) bloque += ` — **Precio:** ${entry.precio}`;
+      bloque += `\n`;
+      if (entry.notas) {
+        bloque += `  ${entry.notas.replace(/\n/g, '\n  ')}\n`;
+      }
+      bloque += `\n`;
+      return bloque;
+    }
+
+    function renderizar() {
+      vistaPrevia.textContent = generarMarkdown();
+      guardarStorage();
+      actualizarAvisoMatch();
+    }
+
+    function insertarAnotacion(codigo, precio, notas, fechaManual = null) {
+      const codLimpio = (codigo || '').trim() || 'Sin código';
+      const precioLimpio = (precio || '').trim();
+      const notasLimpias = (notas || '').trim();
+      const fecha = fechaManual || formatearFechaActual();
+
+      const nuevaEntrada = { fecha, precio: precioLimpio, notas: notasLimpias };
+      let prod = buscarProducto(codLimpio);
+
+      if (!prod) {
+        prod = {
+          codigo: codLimpio,
+          precioActual: precioLimpio,
+          historial: [nuevaEntrada]
+        };
+        productos.push(prod);
+      } else {
+        if (precioLimpio) prod.precioActual = precioLimpio;
+        // Insertar JUSTO ENCIMA de la última fecha registrada
+        if (prod.historial.length > 0) {
+          prod.historial.splice(prod.historial.length - 1, 0, nuevaEntrada);
+        } else {
+          prod.historial.push(nuevaEntrada);
+        }
+      }
+
+      renderizar();
+    }
+
+    document.getElementById('btnAgregar').addEventListener('click', () => {
+      const codigo = inputCodigo.value.trim();
+      const precio = inputPrecio.value.trim();
+      const notas = inputNotas.value.trim();
+
+      if (!codigo && !precio && !notas) {
+        alert('Introduce al menos un código, precio o nota.');
+        return;
+      }
+
+      insertarAnotacion(codigo, precio, notas);
+      inputCodigo.value = '';
+      inputPrecio.value = '';
+      inputNotas.value = '';
+      inputCodigo.focus();
+    });
+
+    inputCodigo.addEventListener('input', actualizarAvisoMatch);
+
+    // 3. Cargar un .md previo y fusionar respetando el orden de fechas
+    document.getElementById('inputMd').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+
+      const texto = await file.text();
+      const importados = parsearMarkdown(texto);
+      if (importados.length === 0) {
+        alert('No se encontraron bloques de códigos con el formato esperado.');
+        e.target.value = '';
+        return;
+      }
+
+      let coincidencias = 0;
+      let nuevos = 0;
+
+      importados.forEach(imp => {
+        const existente = buscarProducto(imp.codigo);
+        if (!existente) {
+          productos.push(imp);
+          nuevos++;
+        } else {
+          coincidencias++;
+          if (imp.precioActual) existente.precioActual = imp.precioActual;
+          imp.historial.forEach(entry => {
+            const yaEsta = existente.historial.some(
+              h => h.fecha === entry.fecha && h.precio === entry.precio && h.notas === entry.notas
+            );
+            if (!yaEsta) {
+              if (existente.historial.length > 0) {
+                existente.historial.splice(existente.historial.length - 1, 0, entry);
+              } else {
+                existente.historial.push(entry);
+              }
+            }
+          });
+        }
+      });
+
+      renderizar();
+      estadoCamara.textContent =
+        `📂 Cargado "${file.name}": ${nuevos} código(s) nuevo(s), ${coincidencias} coincidencia(s) fusionada(s).`;
+      e.target.value = '';
+    });
+
+    function parsearMarkdown(md) {
+      const bloques = md.split(/\n---\n/g);
+      const resultado = [];
+
+      for (const bloque of bloques) {
+        const matchCodigo = bloque.match(/^##\s+\d+\.\s+Código:\s+`([^`]+)`/m);
+        if (!matchCodigo) continue;
+
+        const codigo = matchCodigo[1].trim();
+        const matchPrecioActual = bloque.match(/^- \*\*Último precio:\*\*\s*(.+)$/m);
+        const precioActual = matchPrecioActual ? matchPrecioActual[1].trim() : '';
+
+        const historial = [];
+        const regexEntrada = /- \*\*Fecha y hora:\*\*\s*([^\n—]+?)(?:\s+—\s+\*\*Precio:\*\*\s*([^\n]+))?\n([\s\S]*?)(?=(?:\n- \*\*Fecha y hora:\*\*|$))/g;
+        let m;
+        while ((m = regexEntrada.exec(bloque)) !== null) {
+          historial.push({
+            fecha: (m[1] || '').trim(),
+            precio: (m[2] || '').trim(),
+            notas: (m[3] || '').replace(/^ {2}/gm, '').trim()
+          });
+        }
+
+        // Compatibilidad con versión anterior de una sola fecha
+        if (historial.length === 0) {
+          const matchFecha = bloque.match(/^- \*\*Fecha y hora:\*\*\s*(.+)$/m);
+          const notas = bloque
+            .split('\n')
+            .filter(l => !/^##\s+\d+\.\s+Código:/.test(l) && !/^- \*\*Fecha y hora:\*\*/.test(l) && !/^#\s+Registro/.test(l))
+            .join('\n')
+            .trim();
+          historial.push({
+            fecha: matchFecha ? matchFecha[1].trim() : 'Importado',
+            precio: precioActual,
+            notas
+          });
+        }
+
+        resultado.push({ codigo, precioActual, historial });
+      }
+      return resultado;
+    }
+
+    // 4. Descargar archivo .md
+    document.getElementById('btnDescargar').addEventListener('click', () => {
+      const contenido = generarMarkdown();
+      const blob = new Blob([contenido], { type: 'text/markdown;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      const fechaArchivo = new Date().toISOString().slice(0, 10);
+      a.href = url;
+      a.download = `registro-precios-${fechaArchivo}.md`;
+      a.click();
+      URL.revokeObjectURL(url);
+    });
+
+    document.getElementById('btnLimpiar').addEventListener('click', () => {
+      if (productos.length > 0 && confirm('¿Borrar todo el registro actual (incluida la memoria del navegador)?')) {
+        productos = [];
+        localStorage.removeItem(STORAGE_KEY);
+        renderizar();
+      }
+    });
+  </script>
+</body>
+</html>
