@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Histórico de Precios</title>
+  <title>Histórico de Precios (CSV)</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
@@ -12,7 +12,7 @@
     body {
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg); color: var(--text);
-      max-width: 740px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
+      max-width: 760px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
     }
     .panel {
       background: var(--card); border: 1px solid var(--border);
@@ -23,7 +23,10 @@
       border-radius: 8px; object-fit: cover; display: none; margin-top: 0.75rem;
     }
     .fila { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.75rem; }
-    @media (max-width: 560px) { .fila { grid-template-columns: 1fr; } }
+    .fila-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
+    @media (max-width: 600px) {
+      .fila, .fila-3 { grid-template-columns: 1fr; }
+    }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 0.7rem 0 0.25rem; }
     input, select {
       width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text);
@@ -51,7 +54,7 @@
     }
     .cab-prod { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
     .sub-prod { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
-    table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.9rem; }
+    table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.88rem; }
     th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid rgba(148, 163, 184, 0.18); }
     th { color: var(--muted); font-weight: 600; }
     .estado { color: #fbbf24; font-size: 0.88rem; margin-top: 0.5rem; min-height: 1.2em; }
@@ -64,10 +67,10 @@
       <button id="btnCamara" type="button">📷 Escanear</button>
       <button id="btnDetener" type="button" class="sec" style="display:none;">⏹ Parar</button>
       <label class="btn-file sec" style="margin: 0;">
-        📂 Importar .md
-        <input type="file" id="inputMd" accept=".md,.txt" style="display:none;">
+        📂 Importar .csv
+        <input type="file" id="inputCsv" accept=".csv,.txt" style="display:none;">
       </label>
-      <button id="btnExportar" type="button" class="ok">💾 Exportar .md</button>
+      <button id="btnExportar" type="button" class="ok">💾 Exportar .csv</button>
     </div>
     <p id="estado" class="estado"></p>
     <video id="video" playsinline muted></video>
@@ -75,29 +78,33 @@
     <div class="fila">
       <div>
         <label for="codigo">Código de barras</label>
-        <input type="text" id="codigo" placeholder="Ej. 8412345678901" autocomplete="off">
+        <input type="text" id="codigo" placeholder="Ej. 123456789" autocomplete="off">
       </div>
       <div>
-        <label for="precio">Precio (€)</label>
-        <input type="text" id="precio" inputmode="decimal" placeholder="Ej. 2,45">
-      </div>
-    </div>
-
-    <div class="fila">
-      <div>
-        <label for="producto">Producto (escribe o elige sugerencia)</label>
-        <input type="text" id="producto" list="dlProductos" placeholder="Ej. Leche entera 1L">
+        <label for="producto">Producto (escribe o elige)</label>
+        <input type="text" id="producto" list="dlProductos" placeholder="Ej. Aceite oliva virgen">
         <datalist id="dlProductos"></datalist>
         <select id="selProducto" style="margin-top:0.35rem; font-size:0.88rem; padding:0.4rem;">
           <option value="">— Elegir producto guardado —</option>
         </select>
       </div>
+    </div>
+
+    <div class="fila-3">
       <div>
-        <label for="supermercado">Supermercado (escribe o elige sugerencia)</label>
+        <label for="cantidad">Cantidad (kg / uds)</label>
+        <input type="text" id="cantidad" inputmode="decimal" placeholder="Ej. 0,75 o 1">
+      </div>
+      <div>
+        <label for="importe">Importe (€)</label>
+        <input type="text" id="importe" inputmode="decimal" placeholder="Ej. 6,45">
+      </div>
+      <div>
+        <label for="supermercado">Supermercado</label>
         <input type="text" id="supermercado" list="dlSupers" placeholder="Ej. Mercadona">
         <datalist id="dlSupers"></datalist>
         <select id="selSuper" style="margin-top:0.35rem; font-size:0.88rem; padding:0.4rem;">
-          <option value="">— Elegir supermercado guardado —</option>
+          <option value="">— Elegir supermercado —</option>
         </select>
       </div>
     </div>
@@ -127,12 +134,14 @@
   </div>
 
   <script>
-    const KEY = 'historico_precios_v4';
+    const KEY = 'historico_precios_csv_v1';
+    const CABECERA_CSV = 'FechaHora;Producto;Supermercado;Cantidad;Importe;PrecioKilo;Imagen';
     const video = document.getElementById('video');
     const estado = document.getElementById('estado');
     const inputCodigo = document.getElementById('codigo');
-    const inputPrecio = document.getElementById('precio');
     const inputProducto = document.getElementById('producto');
+    const inputCantidad = document.getElementById('cantidad');
+    const inputImporte = document.getElementById('importe');
     const inputSuper = document.getElementById('supermercado');
     const selProducto = document.getElementById('selProducto');
     const selSuper = document.getElementById('selSuper');
@@ -146,6 +155,7 @@
       estado.textContent = 'Error JS: ' + (e.message || 'desconocido');
     });
 
+    // Estructura: { [codigoNorm]: { codigoRaw, nombre, lecturas: [ { ts, fechaStr, supermercado, cantidad, importe, precioKilo, imagen } ] } }
     let datos = cargar();
     let stream = null;
     let escaneando = false;
@@ -155,14 +165,7 @@
     function cargar() {
       try {
         const parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
-        if (!parsed || typeof parsed !== 'object') return {};
-        const out = {};
-        for (const [k, v] of Object.entries(parsed)) {
-          if (v && Array.isArray(v.lecturas)) {
-            out[k] = { nombre: String(v.nombre || ''), lecturas: v.lecturas };
-          }
-        }
-        return out;
+        return parsed && typeof parsed === 'object' ? parsed : {};
       } catch (_) {
         return {};
       }
@@ -174,18 +177,38 @@
 
     function norm(c) { return String(c || '').trim().replace(/\s+/g, '').toLowerCase(); }
     function limpiar(t) { return String(t || '').trim().replace(/\s+/g, ' '); }
-    function parsePrecio(v) {
-      const n = parseFloat(String(v || '').replace(',', '.').replace(/[^\d.-]/g, ''));
+    function parseNum(v) {
+      const s = String(v ?? '').trim().replace(',', '.').replace(/[^\d.-]/g, '');
+      if (!s) return NaN;
+      const n = parseFloat(s);
       return Number.isFinite(n) && n >= 0 ? n : NaN;
+    }
+    function fmtNum(n, dec = 2) {
+      return Number.isFinite(n) ? n.toFixed(dec).replace('.', ',') : '';
+    }
+    function fmtEur(n) {
+      return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
+    }
+    function fmtFechaCsv(ts) {
+      const d = new Date(ts);
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}:${p(d.getSeconds())}`;
+    }
+    function fmtFechaVista(ts) {
+      return new Date(ts).toLocaleString('es-ES', {
+        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
+      });
+    }
+    function nombreImagen(codigo) {
+      const limpio = String(codigo || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      return limpio ? `${limpio}.webp` : '';
     }
     function esc(t) {
       return String(t || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
     }
-    function fmtEur(n) { return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }); }
-    function fmtFecha(ts) {
-      return new Date(ts).toLocaleString('es-ES', {
-        day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
-      });
+    function escCsv(t) {
+      const s = String(t ?? '');
+      return /[;\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     }
 
     function actualizarSelectores() {
@@ -207,7 +230,7 @@
       const curSuper = inputSuper.value;
       selProducto.innerHTML = '<option value="">— Elegir producto guardado —</option>' +
         nSorted.map(n => `<option value="${esc(n)}"${n === curProd ? ' selected' : ''}>${esc(n)}</option>`).join('');
-      selSuper.innerHTML = '<option value="">— Elegir supermercado guardado —</option>' +
+      selSuper.innerHTML = '<option value="">— Elegir supermercado —</option>' +
         sSorted.map(s => `<option value="${esc(s)}"${s === curSuper ? ' selected' : ''}>${esc(s)}</option>`).join('');
     }
 
@@ -226,14 +249,14 @@
       return [...entries].sort((a, b) => {
         if (modo === 'fecha_desc') return b.ts - a.ts;
         if (modo === 'fecha_asc') return a.ts - b.ts;
-        if (modo === 'precio_asc') return a.precio - b.precio || b.ts - a.ts;
-        if (modo === 'precio_desc') return b.precio - a.precio || b.ts - a.ts;
+        if (modo === 'precio_asc') return a.importe - b.importe || b.ts - a.ts;
+        if (modo === 'precio_desc') return b.importe - a.importe || b.ts - a.ts;
         return 0;
       });
     }
 
     function obtenerMinimo(entries) {
-      return entries.reduce((m, e) => (e.precio < m.precio ? e : m), entries[0]);
+      return entries.reduce((m, e) => (e.importe < m.importe ? e : m), entries[0]);
     }
 
     function actualizarComparativa() {
@@ -248,28 +271,32 @@
 
       const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
       const minE = obtenerMinimo(entries);
-      const minTxt = `${fmtEur(minE.precio)}${minE.supermercado ? ` en ${minE.supermercado}` : ''}`;
-      const actual = parsePrecio(inputPrecio.value);
+      const minTxt = `${fmtEur(minE.importe)}${minE.supermercado ? ` en ${minE.supermercado}` : ''}`;
+      const actual = parseNum(inputImporte.value);
+      const cant = parseNum(inputCantidad.value);
       const supAct = limpiar(inputSuper.value);
 
       comparativa.style.display = 'block';
       if (!Number.isFinite(actual)) {
         comparativa.className = 'comparativa igual';
-        comparativa.textContent = `Último: ${fmtEur(ultimo.precio)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTxt}`;
+        comparativa.textContent = `Último: ${fmtEur(ultimo.importe)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTxt}`;
         return;
       }
-      const diff = actual - ultimo.precio;
-      const pct = ultimo.precio > 0 ? (diff / ultimo.precio) * 100 : 0;
+
+      const diff = actual - ultimo.importe;
+      const pct = ultimo.importe > 0 ? (diff / ultimo.importe) * 100 : 0;
       const etq = supAct ? ` en ${supAct}` : '';
+      const pkTxt = Number.isFinite(cant) && cant > 0 ? ` · ${fmtEur(actual / cant)}/kg` : '';
+
       if (Math.abs(diff) < 0.005) {
         comparativa.className = 'comparativa igual';
-        comparativa.textContent = `Igual que el último (${fmtEur(ultimo.precio)})${etq}. Mínimo: ${minTxt}.`;
+        comparativa.textContent = `Igual que el último (${fmtEur(ultimo.importe)})${etq}${pkTxt}. Mínimo: ${minTxt}.`;
       } else if (diff > 0) {
         comparativa.className = 'comparativa sube';
-        comparativa.textContent = `▲ Más caro${etq}: +${fmtEur(diff)} (+${pct.toFixed(1)}%) vs último (${fmtEur(ultimo.precio)}). Mínimo: ${minTxt}.`;
+        comparativa.textContent = `▲ Más caro${etq}: +${fmtEur(diff)} (+${pct.toFixed(1)}%) vs último (${fmtEur(ultimo.importe)})${pkTxt}. Mínimo: ${minTxt}.`;
       } else {
         comparativa.className = 'comparativa baja';
-        comparativa.textContent = `▼ Más barato${etq}: ${fmtEur(diff)} (${pct.toFixed(1)}%) vs último (${fmtEur(ultimo.precio)}). Mínimo: ${minTxt}.`;
+        comparativa.textContent = `▼ Más barato${etq}: ${fmtEur(diff)} (${pct.toFixed(1)}%) vs último (${fmtEur(ultimo.importe)})${pkTxt}. Mínimo: ${minTxt}.`;
       }
     }
 
@@ -298,7 +325,7 @@
                 inputCodigo.value = val;
                 estado.textContent = `Leído: ${val}`;
                 actualizarComparativa();
-                inputPrecio.focus();
+                inputImporte.focus();
               }
             }
           } catch (_) {}
@@ -320,33 +347,50 @@
     });
 
     document.getElementById('btnGuardar').addEventListener('click', () => {
-      const clave = norm(inputCodigo.value);
-      const precio = parsePrecio(inputPrecio.value);
+      const codigoRaw = limpiar(inputCodigo.value);
+      const clave = norm(codigoRaw);
+      const importe = parseNum(inputImporte.value);
+      const cantidad = parseNum(inputCantidad.value);
       const nombre = limpiar(inputProducto.value);
       const supermercado = limpiar(inputSuper.value);
 
-      if (!clave || !Number.isFinite(precio)) {
-        estado.textContent = 'Indica un código y un precio válido (ej. 2,45).';
+      if (!clave || !Number.isFinite(importe)) {
+        estado.textContent = 'Indica un código de barras y un importe válido (ej. 6,45).';
         return;
       }
-      if (!datos[clave]) datos[clave] = { nombre: '', lecturas: [] };
+
+      const precioKilo = (Number.isFinite(cantidad) && cantidad > 0) ? (importe / cantidad) : NaN;
+      const ts = Date.now();
+
+      if (!datos[clave]) datos[clave] = { codigoRaw, nombre: '', lecturas: [] };
+      if (!datos[clave].codigoRaw) datos[clave].codigoRaw = codigoRaw;
       if (nombre) datos[clave].nombre = nombre;
-      datos[clave].lecturas.push({ ts: Date.now(), precio, supermercado });
+
+      datos[clave].lecturas.push({
+        ts,
+        fechaStr: fmtFechaCsv(ts),
+        supermercado,
+        cantidad: Number.isFinite(cantidad) ? cantidad : NaN,
+        importe,
+        precioKilo,
+        imagen: nombreImagen(codigoRaw)
+      });
 
       guardarStorage();
       render();
       inputCodigo.value = '';
-      inputPrecio.value = '';
+      inputCantidad.value = '';
+      inputImporte.value = '';
       inputProducto.value = '';
       selProducto.value = '';
       comparativa.style.display = 'none';
-      estado.textContent = `Guardado ${clave} (${fmtEur(precio)}).`;
+      estado.textContent = `Guardado ${codigoRaw} (${fmtEur(importe)}).`;
       inputCodigo.focus();
     });
 
-    inputCodigo.addEventListener('input', actualizarComparativa);
-    inputPrecio.addEventListener('input', actualizarComparativa);
-    inputSuper.addEventListener('input', actualizarComparativa);
+    [inputCodigo, inputCantidad, inputImporte, inputSuper].forEach(el => {
+      el.addEventListener('input', actualizarComparativa);
+    });
     selectOrden.addEventListener('change', render);
 
     function render() {
@@ -363,20 +407,27 @@
           if (!entries.length) return '';
           const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
           const minE = obtenerMinimo(entries);
-          const filas = lecturasOrdenadas(entries).map(e =>
-            `<tr><td>${esc(fmtFecha(e.ts))}</td><td>${esc(e.supermercado || '—')}</td><td>${esc(fmtEur(e.precio))}</td></tr>`
-          ).join('');
+          const filas = lecturasOrdenadas(entries).map(e => `
+            <tr>
+              <td>${esc(fmtFechaVista(e.ts))}</td>
+              <td>${esc(e.supermercado || '—')}</td>
+              <td>${Number.isFinite(e.cantidad) ? esc(fmtNum(e.cantidad, 3)) : '—'}</td>
+              <td>${esc(fmtEur(e.importe))}</td>
+              <td>${Number.isFinite(e.precioKilo) ? esc(fmtEur(e.precioKilo)) : '—'}</td>
+              <td><code>${esc(e.imagen || nombreImagen(item.codigoRaw || clave))}</code></td>
+            </tr>
+          `).join('');
           return `
             <div class="producto">
               <div class="cab-prod">
                 <div>
                   <strong>${esc(item.nombre || 'Sin nombre')}</strong>
-                  <div class="sub-prod"><code>${esc(clave)}</code></div>
+                  <div class="sub-prod"><code>${esc(item.codigoRaw || clave)}</code></div>
                 </div>
-                <span>Último: <strong>${esc(fmtEur(ultimo.precio))}</strong> · Mín: ${esc(fmtEur(minE.precio))}${minE.supermercado ? ` (${esc(minE.supermercado)})` : ''}</span>
+                <span>Último: <strong>${esc(fmtEur(ultimo.importe))}</strong> · Mín: ${esc(fmtEur(minE.importe))}${minE.supermercado ? ` (${esc(minE.supermercado)})` : ''}</span>
               </div>
               <table>
-                <thead><tr><th>Fecha</th><th>Supermercado</th><th>Importe</th></tr></thead>
+                <thead><tr><th>Fecha</th><th>Tienda</th><th>Cant.</th><th>Importe</th><th>€/kg</th><th>Imagen</th></tr></thead>
                 <tbody>${filas}</tbody>
               </table>
             </div>
@@ -388,54 +439,127 @@
     }
 
     document.getElementById('btnExportar').addEventListener('click', () => {
-      let md = '# Histórico de precios\n\n';
+      const filas = [CABECERA_CSV];
+      const todas = [];
+
       for (const [clave, item] of Object.entries(datos)) {
-        const ordenadas = lecturasOrdenadas(item.lecturas || []);
-        const titulo = item.nombre ? `${item.nombre} (\`${clave}\`)` : `\`${clave}\``;
-        md += `## ${titulo}\n\n| Fecha | Supermercado | Importe |\n|---|---|---|\n`;
-        ordenadas.forEach(e => { md += `| ${fmtFecha(e.ts)} | ${e.supermercado || '-'} | ${fmtEur(e.precio)} |\n`; });
-        md += '\n';
+        const codigo = item.codigoRaw || clave;
+        for (const e of item.lecturas || []) {
+          todas.push({ codigo, nombre: item.nombre || '', entry: e });
+        }
       }
-      const blob = new Blob([md], { type: 'text/markdown;charset=utf-8' });
+
+      todas.sort((a, b) => b.entry.ts - a.entry.ts);
+
+      for (const { codigo, nombre, entry: e } of todas) {
+        const fecha = e.fechaStr || fmtFechaCsv(e.ts);
+        const cant = Number.isFinite(e.cantidad) ? fmtNum(e.cantidad, 3) : '';
+        const imp = fmtNum(e.importe, 2);
+        const pk = Number.isFinite(e.precioKilo)
+          ? fmtNum(e.precioKilo, 2)
+          : (Number.isFinite(e.cantidad) && e.cantidad > 0 ? fmtNum(e.importe / e.cantidad, 2) : '');
+        const img = e.imagen || nombreImagen(codigo);
+
+        filas.push([
+          escCsv(fecha),
+          escCsv(nombre),
+          escCsv(e.supermercado || ''),
+          escCsv(cant),
+          escCsv(imp),
+          escCsv(pk),
+          escCsv(img)
+        ].join(';'));
+      }
+
+      const bom = '\uFEFF';
+      const blob = new Blob([bom + filas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `precios-${new Date().toISOString().slice(0, 10)}.md`;
+      a.download = `precios-${new Date().toISOString().slice(0, 10)}.csv`;
       a.click();
       URL.revokeObjectURL(url);
     });
 
-    document.getElementById('inputMd').addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      if (!file) return;
-      const texto = await file.text();
-      const bloques = texto.split(/^##\s+/m).slice(1);
-      let importados = 0;
-      for (const b of bloques) {
-        const mCod = b.match(/`([^`]+)`/);
-        if (!mCod) continue;
-        const clave = norm(mCod[1]);
-        const linea0 = b.split('\n')[0] || '';
-        const mNom = linea0.match(/^([^(]+?)(?:\s*\(`)?/);
-        const nombre = limpiar(mNom && mNom[1] !== '`' ? mNom[1] : '');
-        if (!datos[clave]) datos[clave] = { nombre: '', lecturas: [] };
-        if (nombre && !datos[clave].nombre) datos[clave].nombre = nombre;
-        for (const f of b.matchAll(/^\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|\s*([^|]+?)\s*\|$/gm)) {
-          if (f[1].includes('Fecha') || f[1].includes('---')) continue;
-          const sup = f[2].trim() === '-' ? '' : limpiar(f[2]);
-          const num = parsePrecio(f[3]);
-          if (!Number.isFinite(num)) continue;
-          const p = f[1].match(/(\d{2})\/(\d{2})\/(\d{4}),?\s*(\d{2}):(\d{2})/);
-          const ts = p ? new Date(+p[3], +p[2] - 1, +p[1], +p[4], +p[5]).getTime() : Date.now();
-          if (!datos[clave].lecturas.some(x => x.ts === ts && Math.abs(x.precio - num) < 0.005 && (x.supermercado || '') === sup)) {
-            datos[clave].lecturas.push({ ts, precio: num, supermercado: sup });
-            importados++;
-          }
+    function dividirLineaCsv(linea) {
+      const res = [];
+      let cur = '';
+      let enComillas = false;
+      for (let i = 0; i < linea.length; i++) {
+        const ch = linea[i];
+        if (ch === '"') {
+          if (enComillas && linea[i + 1] === '"') { cur += '"'; i++; }
+          else enComillas = !enComillas;
+        } else if (ch === ';' && !enComillas) {
+          res.push(cur); cur = '';
+        } else {
+          cur += ch;
         }
       }
+      res.push(cur);
+      return res;
+    }
+
+    function parseFechaCsv(str) {
+      const s = String(str || '').trim();
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+      if (m) {
+        return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+      }
+      const p = Date.parse(s);
+      return Number.isFinite(p) ? p : Date.now();
+    }
+
+    document.getElementById('inputCsv').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const texto = (await file.text()).replace(/^\uFEFF/, '');
+      const lineas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let importados = 0;
+
+      for (let i = 0; i < lineas.length; i++) {
+        const cols = dividirLineaCsv(lineas[i]);
+        if (i === 0 && cols[0].toLowerCase() === 'fechahora') continue;
+        if (cols.length < 7) continue;
+
+        const [fechaStr, producto, supermercado, cantStr, impStr, pkStr, imagen] = cols;
+        const importe = parseNum(impStr);
+        if (!Number.isFinite(importe)) continue;
+
+        const cantidad = parseNum(cantStr);
+        let precioKilo = parseNum(pkStr);
+        if (!Number.isFinite(precioKilo) && Number.isFinite(cantidad) && cantidad > 0) {
+          precioKilo = importe / cantidad;
+        }
+
+        const codBase = String(imagen || '').replace(/\.webp$/i, '').trim() || `item-${i}`;
+        const clave = norm(codBase);
+        const ts = parseFechaCsv(fechaStr);
+        const imgFinal = limpiar(imagen) || nombreImagen(codBase);
+
+        if (!datos[clave]) datos[clave] = { codigoRaw: codBase, nombre: '', lecturas: [] };
+        if (limpiar(producto) && !datos[clave].nombre) datos[clave].nombre = limpiar(producto);
+
+        const existe = datos[clave].lecturas.some(
+          x => x.ts === ts && Math.abs(x.importe - importe) < 0.005 && (x.supermercado || '') === limpiar(supermercado)
+        );
+        if (!existe) {
+          datos[clave].lecturas.push({
+            ts,
+            fechaStr: limpiar(fechaStr) || fmtFechaCsv(ts),
+            supermercado: limpiar(supermercado),
+            cantidad,
+            importe,
+            precioKilo,
+            imagen: imgFinal
+          });
+          importados++;
+        }
+      }
+
       guardarStorage();
       render();
-      estado.textContent = `Importadas ${importados} lectura(s).`;
+      estado.textContent = `Importadas ${importados} fila(s) desde ${file.name}.`;
       e.target.value = '';
     });
 
