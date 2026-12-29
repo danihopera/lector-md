@@ -132,6 +132,7 @@
     td.acciones { white-space: nowrap; display: flex; gap: 0.3rem; }
     tr.editando input { padding: 0.25rem 0.4rem; font-size: 0.85rem; min-width: 72px; }
     .estado { color: #fbbf24; font-size: 0.88rem; margin-top: 0.5rem; min-height: 1.2em; }
+    .oculto-en-detectado { display: none !important; }
 
     /* Visor a pantalla completa con zoom cíclico */
     .visor-foto {
@@ -165,6 +166,7 @@
     <div class="botones" style="margin-top: 0;">
       <button id="btnCamara" type="button">📷 Escanear código</button>
       <button id="btnDetener" type="button" class="sec" style="display:none;">⏹ Parar</button>
+      <button id="btnModoCompleto" type="button" class="sec" style="display:none;">📋 Ver todo / histórico</button>
       <label class="btn-file sec" style="margin: 0;">
         📂 Importar .csv
         <input type="file" id="inputCsv" accept=".csv,.txt" style="display:none;">
@@ -178,7 +180,9 @@
       <div id="flashLectura" class="flash-lectura">✓ Código leído</div>
     </div>
 
-    <div class="fila">
+    <div id="resumenDetectado" class="panel resumen-detectado" style="margin-top:0.85rem;"></div>
+
+    <div id="camposAlta" class="fila">
       <div>
         <label for="codigo">Código de barras</label>
         <input type="text" id="codigo" placeholder="Ej. 123456789" autocomplete="off">
@@ -212,8 +216,10 @@
       </div>
     </div>
 
-    <label style="margin-top:0.9rem;">Imágenes del producto (hasta 4 · se guardan como .webp)</label>
-    <div id="formGaleria" class="galeria-4"></div>
+    <div id="bloqueFormGaleria">
+      <label style="margin-top:0.9rem;">Imágenes del producto (hasta 4 · se guardan como .webp)</label>
+      <div id="formGaleria" class="galeria-4"></div>
+    </div>
 
     <div id="comparativa" class="comparativa"></div>
 
@@ -223,9 +229,7 @@
     </div>
   </div>
 
-  <div id="resumenDetectado" class="panel resumen-detectado"></div>
-
-  <div class="panel">
+  <div id="panelHistorico" class="panel">
     <div class="cab-prod">
       <strong>Histórico por producto</strong>
       <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
@@ -275,6 +279,10 @@
     const dlProductos = document.getElementById('dlProductos');
     const dlSupers = document.getElementById('dlSupers');
     const formGaleria = document.getElementById('formGaleria');
+    const bloqueFormGaleria = document.getElementById('bloqueFormGaleria');
+    const camposAlta = document.getElementById('camposAlta');
+    const panelHistorico = document.getElementById('panelHistorico');
+    const btnModoCompleto = document.getElementById('btnModoCompleto');
     const comparativa = document.getElementById('comparativa');
     const resumenDetectado = document.getElementById('resumenDetectado');
     const selectOrden = document.getElementById('orden');
@@ -294,7 +302,7 @@
     let escaneando = false;
     let editandoId = null;
     let claveDetectada = '';
-    let zoomNivel = 1; // 1 -> 2 -> 3 -> 1
+    let zoomNivel = 1;
     let ultimoCodigoAutorrellenado = '';
     let borradorFotos = [null, null, null, null];
     let dbPromise = abrirDB();
@@ -302,6 +310,21 @@
 
     renderFormGaleria();
     render();
+
+    function aplicarModoVista() {
+      const activo = Boolean(claveDetectada && datos[claveDetectada]?.lecturas?.length);
+      camposAlta.classList.toggle('oculto-en-detectado', activo);
+      bloqueFormGaleria.classList.toggle('oculto-en-detectado', activo);
+      panelHistorico.classList.toggle('oculto-en-detectado', activo);
+      btnModoCompleto.style.display = activo ? 'inline-flex' : 'none';
+      document.getElementById('btnGuardar').textContent = activo ? '➕ Guardar nuevo precio' : '➕ Guardar precio';
+    }
+
+    btnModoCompleto.addEventListener('click', async () => {
+      claveDetectada = '';
+      aplicarModoVista();
+      await renderResumenDetectado();
+    });
 
     function abrirDB() {
       return new Promise((resolve, reject) => {
@@ -453,15 +476,11 @@
       return { blob: pngBlob, ext: 'png' };
     }
 
-    /* Visor pantalla completa con zoom cíclico */
     function aplicarZoom(nivel, clientX, clientY) {
       zoomNivel = nivel;
       visorImg.classList.remove('zoom-2', 'zoom-3');
-      if (zoomNivel === 2) {
-        visorImg.classList.add('zoom-2');
-      } else if (zoomNivel === 3) {
-        visorImg.classList.add('zoom-3');
-      }
+      if (zoomNivel === 2) visorImg.classList.add('zoom-2');
+      else if (zoomNivel === 3) visorImg.classList.add('zoom-3');
       if (Number.isFinite(clientX) && Number.isFinite(clientY) && zoomNivel > 1) {
         const rect = visorImg.getBoundingClientRect();
         const ox = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
@@ -478,10 +497,7 @@
       let url = urlCache.get(k);
       if (!url) {
         const blob = await leerImagenDB(clave, slot);
-        if (!blob) {
-          estado.textContent = `El hueco ${slot} no tiene foto guardada.`;
-          return;
-        }
+        if (!blob) { estado.textContent = `El hueco ${slot} no tiene foto guardada.`; return; }
         url = URL.createObjectURL(blob);
         urlCache.set(k, url);
       }
@@ -610,6 +626,7 @@
       if (!claveDetectada || !item || !item.lecturas?.length) {
         resumenDetectado.style.display = 'none';
         resumenDetectado.innerHTML = '';
+        aplicarModoVista();
         return;
       }
 
@@ -643,7 +660,7 @@
             <h3 style="margin:0.15rem 0 0;">${esc(item.nombre || 'Sin nombre')}</h3>
             <div class="sub-prod"><code>${esc(codVisible)}</code></div>
           </div>
-          <button type="button" class="mini" id="btnOcultarResumen">Ocultar</button>
+          <button type="button" class="mini" id="btnCambiarProducto">Nuevo / otro código</button>
         </div>
         <div class="kpis">
           <div class="kpi"><small>Último precio</small><strong>${esc(fmtEur(ultimo.importe))}</strong><div><small>${esc(ultimo.supermercado || '—')} · ${esc(fmtFechaVista(ultimo.ts))}</small></div></div>
@@ -653,12 +670,21 @@
         ${slots.length ? `<div class="galeria-grande">${slots.join('')}</div>` : '<p class="sub-prod">Sin fotos guardadas para este producto.</p>'}
       `;
       resumenDetectado.style.display = 'block';
+      aplicarModoVista();
     }
 
-    resumenDetectado.addEventListener('click', (e) => {
-      if (e.target.id === 'btnOcultarResumen') {
+    resumenDetectado.addEventListener('click', async (e) => {
+      if (e.target.id === 'btnCambiarProducto') {
         claveDetectada = '';
-        renderResumenDetectado();
+        inputCodigo.value = '';
+        inputProducto.value = '';
+        inputCantidad.value = '';
+        inputImporte.value = '';
+        selProducto.value = '';
+        ultimoCodigoAutorrellenado = '';
+        comparativa.style.display = 'none';
+        await renderResumenDetectado();
+        inputCodigo.focus();
         return;
       }
       const img = e.target.closest('img[data-visor-clave]');
@@ -742,7 +768,7 @@
         claveDetectada = clave;
         autorrellenarSiExiste(clave, true);
         await renderResumenDetectado();
-        estado.textContent = `✅ Leído ${val} · Resumen cargado`;
+        estado.textContent = `✅ Leído ${val} · Modo resumen rápido`;
       } else {
         claveDetectada = '';
         await renderResumenDetectado();
@@ -836,7 +862,7 @@
         importe, precioKilo, imagen: imgFila
       });
 
-      claveDetectada = clave;
+      claveDetectada = '';
       guardarStorage();
       renderFormGaleria();
       render();
