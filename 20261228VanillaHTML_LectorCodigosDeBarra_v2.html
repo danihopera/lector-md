@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Histórico de Precios (CSV + WebP)</title>
+  <title>Capturador</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
@@ -56,7 +56,8 @@
     button.ok { background: var(--ok); color: #052e16; }
     button.mini, label.mini-file {
       padding: 0.28rem 0.52rem; font-size: 0.82rem; font-weight: 600;
-      background: var(--border); color: var(--text); margin: 0;
+      background: var(--border); color: var(--text); margin: 0; border-radius: 6px;
+      display: inline-flex; align-items: center; cursor: pointer;
     }
     button.mini.del { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
     button.mini.save { background: var(--ok); color: #052e16; }
@@ -157,6 +158,9 @@
       </div>
     </div>
 
+    <label style="margin-top:0.9rem;">Imágenes del producto (hasta 4 · se guardan como .webp)</label>
+    <div id="formGaleria" class="galeria-4"></div>
+
     <div id="comparativa" class="comparativa"></div>
 
     <div class="botones">
@@ -181,8 +185,6 @@
     <div id="lista"></div>
   </div>
 
-  <input type="file" id="inputGaleria" accept="image/*" style="display:none;">
-
   <script>
     const KEY = 'historico_precios_csv_v1';
     const DB_NAME = 'precios_webp_db_v2';
@@ -203,10 +205,10 @@
     const selSuper = document.getElementById('selSuper');
     const dlProductos = document.getElementById('dlProductos');
     const dlSupers = document.getElementById('dlSupers');
+    const formGaleria = document.getElementById('formGaleria');
     const comparativa = document.getElementById('comparativa');
     const selectOrden = document.getElementById('orden');
     const lista = document.getElementById('lista');
-    const inputGaleria = document.getElementById('inputGaleria');
 
     window.addEventListener('error', e => {
       estado.textContent = 'Error JS: ' + (e.message || 'desconocido');
@@ -216,11 +218,12 @@
     let streamScan = null;
     let escaneando = false;
     let editandoId = null;
-    let destinoGaleria = null; // { clave, slot }
     let ultimoCodigoAutorrellenado = '';
+    let borradorFotos = [null, null, null, null]; // { blob, ext, url }
     let dbPromise = abrirDB();
     const urlCache = new Map();
 
+    renderFormGaleria();
     render();
 
     function abrirDB() {
@@ -275,10 +278,7 @@
       for (let s = 1; s <= MAX_SLOTS; s++) {
         await borrarImagenDB(clave, s);
         const k = claveSlot(clave, s);
-        if (urlCache.has(k)) {
-          URL.revokeObjectURL(urlCache.get(k));
-          urlCache.delete(k);
-        }
+        if (urlCache.has(k)) { URL.revokeObjectURL(urlCache.get(k)); urlCache.delete(k); }
       }
     }
 
@@ -370,12 +370,60 @@
       canvas.height = Math.max(1, Math.round(bitmap.height * escala));
       canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
       if (bitmap.close) bitmap.close();
-
       const webpBlob = await new Promise(r => canvas.toBlob(r, 'image/webp', calidad));
       if (webpBlob) return { blob: webpBlob, ext: 'webp' };
       const pngBlob = await new Promise(r => canvas.toBlob(r, 'image/png'));
       return { blob: pngBlob, ext: 'png' };
     }
+
+    function renderFormGaleria() {
+      const codBase = codigoLimpioArchivo(inputCodigo.value) || 'codigo';
+      formGaleria.innerHTML = Array.from({ length: MAX_SLOTS }, (_, idx) => {
+        const slot = idx + 1;
+        const b = borradorFotos[idx];
+        const nom = nombreImagen(codBase, slot);
+        return `
+          <div class="slot-foto">
+            ${b ? `<img class="slot-thumb" src="${b.url}" alt="${esc(nom)}">` : `<div class="slot-vacio">Foto ${slot}<br>sin asignar</div>`}
+            <div class="slot-meta">${esc(nom)}</div>
+            <div class="slot-acciones">
+              <label class="mini-file">
+                Galería
+                <input type="file" accept="image/*" data-borrador-slot="${slot}" style="display:none;">
+              </label>
+              ${b ? `<button type="button" class="mini del" data-quitar-borrador="${slot}">✕</button>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    formGaleria.addEventListener('change', async (e) => {
+      const input = e.target.closest('input[data-borrador-slot]');
+      if (!input || !input.files || !input.files[0]) return;
+      const slot = Number(input.dataset.borrador-slot);
+      try {
+        const { blob, ext } = await fileToWebpMiniatura(input.files[0]);
+        const prev = borradorFotos[slot - 1];
+        if (prev?.url) URL.revokeObjectURL(prev.url);
+        borradorFotos[slot - 1] = { blob, ext, url: URL.createObjectURL(blob) };
+        renderFormGaleria();
+        estado.textContent = `Foto ${slot} preparada en WebP.`;
+      } catch (err) {
+        estado.textContent = 'Error con la imagen: ' + err.message;
+      }
+      input.value = '';
+    });
+
+    formGaleria.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-quitar-borrador]');
+      if (!btn) return;
+      const slot = Number(btn.dataset.quitarBorrador);
+      const prev = borradorFotos[slot - 1];
+      if (prev?.url) URL.revokeObjectURL(prev.url);
+      borradorFotos[slot - 1] = null;
+      renderFormGaleria();
+    });
 
     function actualizarSelectores() {
       const nombres = new Set();
@@ -400,14 +448,9 @@
         sSorted.map(s => `<option value="${esc(s)}"${s === curSuper ? ' selected' : ''}>${esc(s)}</option>`).join('');
     }
 
-    selProducto.addEventListener('change', () => {
-      if (selProducto.value) inputProducto.value = selProducto.value;
-    });
+    selProducto.addEventListener('change', () => { if (selProducto.value) inputProducto.value = selProducto.value; });
     selSuper.addEventListener('change', () => {
-      if (selSuper.value) {
-        inputSuper.value = selSuper.value;
-        actualizarComparativa();
-      }
+      if (selSuper.value) { inputSuper.value = selSuper.value; actualizarComparativa(); }
     });
 
     function lecturasOrdenadas(entries) {
@@ -429,15 +472,11 @@
       const item = datos[clave];
       if (!item || !item.lecturas || !item.lecturas.length) return;
       if (!forzar && ultimoCodigoAutorrellenado === clave) return;
-
       const ultimo = [...item.lecturas].sort((a, b) => b.ts - a.ts)[0];
       if (item.nombre) inputProducto.value = item.nombre;
       if (Number.isFinite(ultimo.cantidad)) inputCantidad.value = fmtNum(ultimo.cantidad, 3).replace(/,?0+$/, '');
       inputImporte.value = fmtNum(ultimo.importe, 2);
-      if (ultimo.supermercado) {
-        inputSuper.value = ultimo.supermercado;
-        selSuper.value = ultimo.supermercado;
-      }
+      if (ultimo.supermercado) { inputSuper.value = ultimo.supermercado; selSuper.value = ultimo.supermercado; }
       ultimoCodigoAutorrellenado = clave;
     }
 
@@ -445,11 +484,7 @@
       const clave = norm(inputCodigo.value);
       const item = datos[clave];
       const entries = item ? item.lecturas : [];
-      if (!clave || !entries.length) {
-        comparativa.style.display = 'none';
-        return;
-      }
-
+      if (!clave || !entries.length) { comparativa.style.display = 'none'; return; }
       const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
       const minE = obtenerMinimo(entries);
       const minTxt = `${fmtEur(minE.importe)}${minE.supermercado ? ` en ${minE.supermercado}` : ''}`;
@@ -467,7 +502,6 @@
       const pct = ultimo.importe > 0 ? (diff / ultimo.importe) * 100 : 0;
       const etq = supAct ? ` en ${supAct}` : '';
       const pkTxt = Number.isFinite(cant) && cant > 0 ? ` · ${fmtEur(actual / cant)}/kg` : '';
-
       if (Math.abs(diff) < 0.005) {
         comparativa.className = 'comparativa igual';
         comparativa.textContent = `Igual que el último (${fmtEur(ultimo.importe)})${etq}${pkTxt}. Mínimo: ${minTxt}.`;
@@ -492,19 +526,14 @@
         osc.frequency.exponentialRampToValueAtTime(1320, ctx.currentTime + 0.09);
         gain.gain.setValueAtTime(0.18, ctx.currentTime);
         gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.14);
-        osc.connect(gain);
-        gain.connect(ctx.destination);
-        osc.start();
-        osc.stop(ctx.currentTime + 0.15);
+        osc.connect(gain); gain.connect(ctx.destination);
+        osc.start(); osc.stop(ctx.currentTime + 0.15);
       } catch (_) {}
     }
 
     function detenerCamaraScan(limpiarTexto = true) {
       escaneando = false;
-      if (streamScan) {
-        streamScan.getTracks().forEach(t => t.stop());
-        streamScan = null;
-      }
+      if (streamScan) { streamScan.getTracks().forEach(t => t.stop()); streamScan = null; }
       visorWrap.classList.remove('detectado');
       visorWrap.style.display = 'none';
       document.getElementById('btnCamara').style.display = 'inline-flex';
@@ -515,6 +544,7 @@
     function confirmarDeteccion(val) {
       escaneando = false;
       inputCodigo.value = val;
+      renderFormGaleria();
       flashLectura.textContent = `✓ ${val}`;
       visorWrap.classList.add('detectado');
       inputCodigo.classList.add('resaltado');
@@ -524,9 +554,7 @@
       const clave = norm(val);
       autorrellenarSiExiste(clave, true);
       actualizarComparativa();
-      estado.textContent = datos[clave]?.lecturas?.length
-        ? `✅ Leído ${val} · Datos previos cargados`
-        : `✅ Leído ${val}`;
+      estado.textContent = datos[clave]?.lecturas?.length ? `✅ Leído ${val} · Datos previos cargados` : `✅ Leído ${val}`;
 
       setTimeout(() => {
         detenerCamaraScan(false);
@@ -557,10 +585,7 @@
             const res = await detector.detect(video);
             if (res.length) {
               const val = String(res[0].rawValue || '').trim();
-              if (val) {
-                confirmarDeteccion(val);
-                return;
-              }
+              if (val) { confirmarDeteccion(val); return; }
             }
           } catch (_) {}
           if (escaneando) requestAnimationFrame(loop);
@@ -573,44 +598,7 @@
 
     document.getElementById('btnDetener').addEventListener('click', () => detenerCamaraScan(true));
 
-    inputGaleria.addEventListener('change', async (e) => {
-      const file = e.target.files && e.target.files[0];
-      const destino = destinoGaleria;
-      inputGaleria.value = '';
-      destinoGaleria = null;
-      if (!file || !destino) return;
-
-      const item = datos[destino.clave];
-      if (!item) return;
-
-      try {
-        const { blob, ext } = await fileToWebpMiniatura(file);
-        if (!blob) throw new Error('No se pudo convertir la imagen.');
-        await guardarImagenDB(destino.clave, destino.slot, blob);
-
-        const k = claveSlot(destino.clave, destino.slot);
-        if (urlCache.has(k)) {
-          URL.revokeObjectURL(urlCache.get(k));
-          urlCache.delete(k);
-        }
-
-        const baseNombre = codigoLimpioArchivo(item.codigoRaw || destino.clave);
-        const nombreWebp = nombreImagen(baseNombre, destino.slot);
-        if (!Array.isArray(item.imagenes)) item.imagenes = [];
-        item.imagenes[destino.slot - 1] = nombreWebp;
-
-        guardarStorage();
-        render();
-
-        const archivoDescarga = ext === 'webp' ? nombreWebp : nombreWebp.replace(/\.webp$/, `.${ext}`);
-        descargarBlob(blob, archivoDescarga);
-        estado.textContent = `Guardada miniatura en hueco ${destino.slot}: ${archivoDescarga}`;
-      } catch (err) {
-        estado.textContent = 'Error al procesar imagen: ' + err.message;
-      }
-    });
-
-    document.getElementById('btnGuardar').addEventListener('click', () => {
+    document.getElementById('btnGuardar').addEventListener('click', async () => {
       const codigoRaw = limpiar(inputCodigo.value);
       const clave = norm(codigoRaw);
       const importe = parseNum(inputImporte.value);
@@ -630,17 +618,32 @@
       if (!datos[clave]) datos[clave] = { codigoRaw, nombre: '', imagenes: imgPrincipal ? [imgPrincipal] : [], lecturas: [] };
       if (!datos[clave].codigoRaw) datos[clave].codigoRaw = codigoRaw;
       if (!Array.isArray(datos[clave].imagenes)) datos[clave].imagenes = [];
-      if (!datos[clave].imagenes[0] && imgPrincipal) datos[clave].imagenes[0] = imgPrincipal;
       if (nombre) datos[clave].nombre = nombre;
 
+      for (let i = 0; i < MAX_SLOTS; i++) {
+        const b = borradorFotos[i];
+        if (!b) continue;
+        const slot = i + 1;
+        await guardarImagenDB(clave, slot, b.blob);
+        const k = claveSlot(clave, slot);
+        if (urlCache.has(k)) { URL.revokeObjectURL(urlCache.get(k)); urlCache.delete(k); }
+        const nom = nombreImagen(codigoRaw, slot);
+        datos[clave].imagenes[i] = nom;
+        descargarBlob(b.blob, b.ext === 'webp' ? nom : nom.replace(/\.webp$/, `.${b.ext}`));
+        if (b.url) URL.revokeObjectURL(b.url);
+      }
+      borradorFotos = [null, null, null, null];
+
+      const imgFila = (datos[clave].imagenes || []).filter(Boolean)[0] || imgPrincipal;
       datos[clave].lecturas.push({
         id: 'l_' + ts + '_' + Math.random().toString(36).slice(2, 6),
         ts, fechaStr: fmtFechaCsv(ts),
         supermercado, cantidad: Number.isFinite(cantidad) ? cantidad : NaN,
-        importe, precioKilo, imagen: datos[clave].imagenes[0] || imgPrincipal
+        importe, precioKilo, imagen: imgFila
       });
 
       guardarStorage();
+      renderFormGaleria();
       render();
       inputCodigo.value = '';
       inputCantidad.value = '';
@@ -656,11 +659,36 @@
     inputCodigo.addEventListener('input', () => {
       autorrellenarSiExiste(norm(inputCodigo.value), false);
       actualizarComparativa();
+      renderFormGaleria();
     });
-    [inputCantidad, inputImporte, inputSuper].forEach(el => {
-      el.addEventListener('input', actualizarComparativa);
-    });
+    [inputCantidad, inputImporte, inputSuper].forEach(el => el.addEventListener('input', actualizarComparativa));
     selectOrden.addEventListener('change', render);
+
+    lista.addEventListener('change', async (e) => {
+      const input = e.target.closest('input[data-tarjeta-slot]');
+      if (!input || !input.files || !input.files[0]) return;
+      const clave = input.dataset.clave;
+      const slot = Number(input.dataset.tarjetaSlot);
+      const item = datos[clave];
+      if (!item) return;
+
+      try {
+        const { blob, ext } = await fileToWebpMiniatura(input.files[0]);
+        await guardarImagenDB(clave, slot, blob);
+        const k = claveSlot(clave, slot);
+        if (urlCache.has(k)) { URL.revokeObjectURL(urlCache.get(k)); urlCache.delete(k); }
+        const nom = nombreImagen(item.codigoRaw || clave, slot);
+        if (!Array.isArray(item.imagenes)) item.imagenes = [];
+        item.imagenes[slot - 1] = nom;
+        guardarStorage();
+        render();
+        descargarBlob(blob, ext === 'webp' ? nom : nom.replace(/\.webp$/, `.${ext}`));
+        estado.textContent = `Guardada miniatura en hueco ${slot}: ${nom}`;
+      } catch (err) {
+        estado.textContent = 'Error al procesar imagen: ' + err.message;
+      }
+      input.value = '';
+    });
 
     lista.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-accion]');
@@ -672,18 +700,9 @@
       const item = datos[clave];
       if (!item) return;
 
-      if (accion === 'elegir-foto') {
-        destinoGaleria = { clave, slot };
-        inputGaleria.click();
-        return;
-      }
-
       if (accion === 'bajar-webp') {
         const blob = await leerImagenDB(clave, slot);
-        if (!blob) {
-          estado.textContent = `Sin miniatura en el hueco ${slot} para ${clave}.`;
-          return;
-        }
+        if (!blob) { estado.textContent = `Sin miniatura en el hueco ${slot} para ${clave}.`; return; }
         descargarBlob(blob, nombreImagen(item.codigoRaw || clave, slot));
         return;
       }
@@ -691,10 +710,7 @@
       if (accion === 'borrar-foto') {
         await borrarImagenDB(clave, slot);
         const k = claveSlot(clave, slot);
-        if (urlCache.has(k)) {
-          URL.revokeObjectURL(urlCache.get(k));
-          urlCache.delete(k);
-        }
+        if (urlCache.has(k)) { URL.revokeObjectURL(urlCache.get(k)); urlCache.delete(k); }
         if (Array.isArray(item.imagenes)) item.imagenes[slot - 1] = '';
         guardarStorage();
         render();
@@ -704,10 +720,7 @@
 
       if (accion === 'borrar') {
         item.lecturas = (item.lecturas || []).filter(l => l.id !== id);
-        if (item.lecturas.length === 0) {
-          delete datos[clave];
-          await borrarImagenesProductoDB(clave);
-        }
+        if (item.lecturas.length === 0) { delete datos[clave]; await borrarImagenesProductoDB(clave); }
         if (editandoId === id) editandoId = null;
         guardarStorage();
         render();
@@ -726,18 +739,14 @@
         const supVal = limpiar(fila.querySelector('[name="super"]')?.value || '');
         const cantVal = parseNum(fila.querySelector('[name="cant"]')?.value || '');
         const impVal = parseNum(fila.querySelector('[name="imp"]')?.value || '');
-        if (!Number.isFinite(impVal)) {
-          estado.textContent = 'El importe editado no es válido.';
-          return;
-        }
+        if (!Number.isFinite(impVal)) { estado.textContent = 'El importe editado no es válido.'; return; }
         const tsNuevo = fechaVal ? new Date(fechaVal).getTime() : entry.ts;
         entry.ts = Number.isFinite(tsNuevo) ? tsNuevo : entry.ts;
         entry.fechaStr = fmtFechaCsv(entry.ts);
         entry.supermercado = supVal;
         entry.cantidad = Number.isFinite(cantVal) ? cantVal : NaN;
         entry.importe = impVal;
-        entry.precioKilo = (Number.isFinite(entry.cantidad) && entry.cantidad > 0)
-          ? (entry.importe / entry.cantidad) : NaN;
+        entry.precioKilo = (Number.isFinite(entry.cantidad) && entry.cantidad > 0) ? (entry.importe / entry.cantidad) : NaN;
         editandoId = null;
         guardarStorage();
         render();
@@ -754,16 +763,11 @@
         let url = urlCache.get(k);
         if (!url) {
           const blob = await leerImagenDB(clave, slot);
-          if (blob) {
-            url = URL.createObjectURL(blob);
-            urlCache.set(k, url);
-          }
+          if (blob) { url = URL.createObjectURL(blob); urlCache.set(k, url); }
         }
-        if (url) {
-          nodo.innerHTML = `<img class="slot-thumb" src="${url}" alt="${esc(nombreImagen(clave, slot))}">`;
-        } else {
-          nodo.innerHTML = `<div class="slot-vacio">Hueco ${slot}<br>vacío</div>`;
-        }
+        nodo.innerHTML = url
+          ? `<img class="slot-thumb" src="${url}" alt="${esc(nombreImagen(clave, slot))}">`
+          : `<div class="slot-vacio">Hueco ${slot}<br>vacío</div>`;
       }
     }
 
@@ -793,7 +797,10 @@
                 </div>
                 <div class="slot-meta">${esc(nomWebp)}</div>
                 <div class="slot-acciones">
-                  <button type="button" class="mini" data-accion="elegir-foto" data-clave="${esc(clave)}" data-slot="${slot}">Galería</button>
+                  <label class="mini-file">
+                    Galería
+                    <input type="file" accept="image/*" data-clave="${esc(clave)}" data-tarjeta-slot="${slot}" style="display:none;">
+                  </label>
                   <button type="button" class="mini" data-accion="bajar-webp" data-clave="${esc(clave)}" data-slot="${slot}" title="Descargar">⬇</button>
                   <button type="button" class="mini del" data-accion="borrar-foto" data-clave="${esc(clave)}" data-slot="${slot}" title="Quitar">✕</button>
                 </div>
@@ -862,9 +869,7 @@
       const todas = [];
       for (const [clave, item] of Object.entries(datos)) {
         const codigo = item.codigoRaw || clave;
-        for (const e of item.lecturas || []) {
-          todas.push({ codigo, nombre: item.nombre || '', item, entry: e });
-        }
+        for (const e of item.lecturas || []) todas.push({ codigo, nombre: item.nombre || '', item, entry: e });
       }
       todas.sort((a, b) => b.entry.ts - a.entry.ts);
       for (const { codigo, nombre, item, entry: e } of todas) {
@@ -878,17 +883,15 @@
         const img = imgs.length ? imgs.join(',') : (e.imagen || nombreImagen(codigo, 1));
         filas.push([escCsv(fecha), escCsv(nombre), escCsv(e.supermercado || ''), escCsv(cant), escCsv(imp), escCsv(pk), escCsv(img)].join(';'));
       }
-      const bom = '\uFEFF';
-      descargarBlob(new Blob([bom + filas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }), `precios-${new Date().toISOString().slice(0, 10)}.csv`);
+      descargarBlob(new Blob(['\uFEFF' + filas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }), `precios-${new Date().toISOString().slice(0, 10)}.csv`);
     });
 
     function dividirLineaCsv(linea) {
       const res = []; let cur = ''; let enComillas = false;
       for (let i = 0; i < linea.length; i++) {
         const ch = linea[i];
-        if (ch === '"') {
-          if (enComillas && linea[i + 1] === '"') { cur += '"'; i++; } else enComillas = !enComillas;
-        } else if (ch === ';' && !enComillas) { res.push(cur); cur = ''; } else cur += ch;
+        if (ch === '"') { if (enComillas && linea[i + 1] === '"') { cur += '"'; i++; } else enComillas = !enComillas; }
+        else if (ch === ';' && !enComillas) { res.push(cur); cur = ''; } else cur += ch;
       }
       res.push(cur);
       return res;
@@ -908,7 +911,6 @@
       const texto = (await file.text()).replace(/^\uFEFF/, '');
       const lineas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
       let importados = 0;
-
       for (let i = 0; i < lineas.length; i++) {
         const cols = dividirLineaCsv(lineas[i]);
         if (i === 0 && cols[0].toLowerCase() === 'fechahora') continue;
@@ -951,10 +953,13 @@
         datos = {};
         editandoId = null;
         ultimoCodigoAutorrellenado = '';
+        borradorFotos.forEach(b => b?.url && URL.revokeObjectURL(b.url));
+        borradorFotos = [null, null, null, null];
         localStorage.removeItem(KEY);
         await limpiarImagenesDB();
         urlCache.forEach(u => URL.revokeObjectURL(u));
         urlCache.clear();
+        renderFormGaleria();
         render();
       }
     });
