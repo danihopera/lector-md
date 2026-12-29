@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Histórico de Precios (CSV)</title>
+  <title>Histórico de Precios (CSV) con editor</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
@@ -12,7 +12,7 @@
     body {
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg); color: var(--text);
-      max-width: 760px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
+      max-width: 840px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
     }
     .panel {
       background: var(--card); border: 1px solid var(--border);
@@ -40,6 +40,12 @@
     }
     button.sec, .btn-file.sec { background: var(--border); color: var(--text); }
     button.ok { background: var(--ok); color: #052e16; }
+    button.mini {
+      padding: 0.28rem 0.5rem; font-size: 0.82rem; font-weight: 600;
+      background: var(--border); color: var(--text);
+    }
+    button.mini.del { background: rgba(239, 68, 68, 0.22); color: #fca5a5; }
+    button.mini.save { background: var(--ok); color: #052e16; }
     .comparativa {
       margin-top: 0.75rem; padding: 0.7rem 0.85rem; border-radius: 8px;
       border: 1px solid var(--border); background: rgba(15, 23, 42, 0.65);
@@ -54,9 +60,12 @@
     }
     .cab-prod { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
     .sub-prod { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
+    .tabla-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.88rem; }
-    th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid rgba(148, 163, 184, 0.18); }
+    th, td { text-align: left; padding: 0.35rem 0.4rem; border-bottom: 1px solid rgba(148, 163, 184, 0.18); vertical-align: middle; }
     th { color: var(--muted); font-weight: 600; }
+    td.acciones { white-space: nowrap; display: flex; gap: 0.3rem; }
+    tr.editando input { padding: 0.25rem 0.4rem; font-size: 0.85rem; min-width: 72px; }
     .estado { color: #fbbf24; font-size: 0.88rem; margin-top: 0.5rem; min-height: 1.2em; }
   </style>
 </head>
@@ -155,17 +164,23 @@
       estado.textContent = 'Error JS: ' + (e.message || 'desconocido');
     });
 
-    // Estructura: { [codigoNorm]: { codigoRaw, nombre, lecturas: [ { ts, fechaStr, supermercado, cantidad, importe, precioKilo, imagen } ] } }
     let datos = cargar();
     let stream = null;
     let escaneando = false;
+    let editandoId = null;
 
     render();
 
     function cargar() {
       try {
         const parsed = JSON.parse(localStorage.getItem(KEY) || '{}');
-        return parsed && typeof parsed === 'object' ? parsed : {};
+        if (!parsed || typeof parsed !== 'object') return {};
+        for (const item of Object.values(parsed)) {
+          for (const l of item.lecturas || []) {
+            if (!l.id) l.id = 'l_' + Math.random().toString(36).slice(2, 10);
+          }
+        }
+        return parsed;
       } catch (_) {
         return {};
       }
@@ -198,6 +213,11 @@
       return new Date(ts).toLocaleString('es-ES', {
         day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit'
       });
+    }
+    function fmtFechaInput(ts) {
+      const d = new Date(ts);
+      const p = n => String(n).padStart(2, '0');
+      return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
     }
     function nombreImagen(codigo) {
       const limpio = String(codigo || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
@@ -367,6 +387,7 @@
       if (nombre) datos[clave].nombre = nombre;
 
       datos[clave].lecturas.push({
+        id: 'l_' + ts + '_' + Math.random().toString(36).slice(2, 6),
         ts,
         fechaStr: fmtFechaCsv(ts),
         supermercado,
@@ -393,6 +414,70 @@
     });
     selectOrden.addEventListener('change', render);
 
+    // Delegación de eventos para editar / borrar / guardar / cancelar en filas
+    lista.addEventListener('click', (e) => {
+      const btn = e.target.closest('button[data-accion]');
+      if (!btn) return;
+      const accion = btn.dataset.accion;
+      const clave = btn.dataset.clave;
+      const id = btn.dataset.id;
+      const item = datos[clave];
+      if (!item) return;
+
+      if (accion === 'borrar') {
+        item.lecturas = (item.lecturas || []).filter(l => l.id !== id);
+        if (item.lecturas.length === 0) delete datos[clave];
+        if (editandoId === id) editandoId = null;
+        guardarStorage();
+        render();
+        estado.textContent = 'Apunte eliminado.';
+        return;
+      }
+
+      if (accion === 'editar') {
+        editandoId = id;
+        render();
+        return;
+      }
+
+      if (accion === 'cancelar') {
+        editandoId = null;
+        render();
+        return;
+      }
+
+      if (accion === 'guardar-fila') {
+        const fila = btn.closest('tr');
+        const entry = (item.lecturas || []).find(l => l.id === id);
+        if (!fila || !entry) return;
+
+        const fechaVal = fila.querySelector('[name="fecha"]')?.value;
+        const supVal = limpiar(fila.querySelector('[name="super"]')?.value || '');
+        const cantVal = parseNum(fila.querySelector('[name="cant"]')?.value || '');
+        const impVal = parseNum(fila.querySelector('[name="imp"]')?.value || '');
+
+        if (!Number.isFinite(impVal)) {
+          estado.textContent = 'El importe editado no es válido.';
+          return;
+        }
+
+        const tsNuevo = fechaVal ? new Date(fechaVal).getTime() : entry.ts;
+        entry.ts = Number.isFinite(tsNuevo) ? tsNuevo : entry.ts;
+        entry.fechaStr = fmtFechaCsv(entry.ts);
+        entry.supermercado = supVal;
+        entry.cantidad = Number.isFinite(cantVal) ? cantVal : NaN;
+        entry.importe = impVal;
+        entry.precioKilo = (Number.isFinite(entry.cantidad) && entry.cantidad > 0)
+          ? (entry.importe / entry.cantidad)
+          : NaN;
+
+        editandoId = null;
+        guardarStorage();
+        render();
+        estado.textContent = 'Apunte actualizado.';
+      }
+    });
+
     function render() {
       try {
         actualizarSelectores();
@@ -407,29 +492,51 @@
           if (!entries.length) return '';
           const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
           const minE = obtenerMinimo(entries);
-          const filas = lecturasOrdenadas(entries).map(e => `
-            <tr>
-              <td>${esc(fmtFechaVista(e.ts))}</td>
-              <td>${esc(e.supermercado || '—')}</td>
-              <td>${Number.isFinite(e.cantidad) ? esc(fmtNum(e.cantidad, 3)) : '—'}</td>
-              <td>${esc(fmtEur(e.importe))}</td>
-              <td>${Number.isFinite(e.precioKilo) ? esc(fmtEur(e.precioKilo)) : '—'}</td>
-              <td><code>${esc(e.imagen || nombreImagen(item.codigoRaw || clave))}</code></td>
-            </tr>
-          `).join('');
+          const filas = lecturasOrdenadas(entries).map(e => {
+            if (e.id === editandoId) {
+              return `
+                <tr class="editando">
+                  <td><input type="datetime-local" name="fecha" value="${esc(fmtFechaInput(e.ts))}"></td>
+                  <td><input type="text" name="super" value="${esc(e.supermercado || '')}" placeholder="Tienda"></td>
+                  <td><input type="text" name="cant" inputmode="decimal" value="${Number.isFinite(e.cantidad) ? esc(fmtNum(e.cantidad, 3)) : ''}" placeholder="kg"></td>
+                  <td><input type="text" name="imp" inputmode="decimal" value="${esc(fmtNum(e.importe, 2))}"></td>
+                  <td>—</td>
+                  <td class="acciones">
+                    <button type="button" class="mini save" data-accion="guardar-fila" data-clave="${esc(clave)}" data-id="${esc(e.id)}">✓</button>
+                    <button type="button" class="mini" data-accion="cancelar" data-clave="${esc(clave)}" data-id="${esc(e.id)}">✕</button>
+                  </td>
+                </tr>
+              `;
+            }
+            return `
+              <tr>
+                <td>${esc(fmtFechaVista(e.ts))}</td>
+                <td>${esc(e.supermercado || '—')}</td>
+                <td>${Number.isFinite(e.cantidad) ? esc(fmtNum(e.cantidad, 3)) : '—'}</td>
+                <td>${esc(fmtEur(e.importe))}</td>
+                <td>${Number.isFinite(e.precioKilo) ? esc(fmtEur(e.precioKilo)) : '—'}</td>
+                <td class="acciones">
+                  <button type="button" class="mini" data-accion="editar" data-clave="${esc(clave)}" data-id="${esc(e.id)}" title="Editar">✏️</button>
+                  <button type="button" class="mini del" data-accion="borrar" data-clave="${esc(clave)}" data-id="${esc(e.id)}" title="Borrar">🗑️</button>
+                </td>
+              </tr>
+            `;
+          }).join('');
           return `
             <div class="producto">
               <div class="cab-prod">
                 <div>
                   <strong>${esc(item.nombre || 'Sin nombre')}</strong>
-                  <div class="sub-prod"><code>${esc(item.codigoRaw || clave)}</code></div>
+                  <div class="sub-prod"><code>${esc(item.codigoRaw || clave)}</code> · <code>${esc(nombreImagen(item.codigoRaw || clave))}</code></div>
                 </div>
                 <span>Último: <strong>${esc(fmtEur(ultimo.importe))}</strong> · Mín: ${esc(fmtEur(minE.importe))}${minE.supermercado ? ` (${esc(minE.supermercado)})` : ''}</span>
               </div>
-              <table>
-                <thead><tr><th>Fecha</th><th>Tienda</th><th>Cant.</th><th>Importe</th><th>€/kg</th><th>Imagen</th></tr></thead>
-                <tbody>${filas}</tbody>
-              </table>
+              <div class="tabla-wrap">
+                <table>
+                  <thead><tr><th>Fecha</th><th>Tienda</th><th>Cant.</th><th>Importe</th><th>€/kg</th><th>Acciones</th></tr></thead>
+                  <tbody>${filas}</tbody>
+                </table>
+              </div>
             </div>
           `;
         }).join('');
@@ -545,6 +652,7 @@
         );
         if (!existe) {
           datos[clave].lecturas.push({
+            id: 'imp_' + ts + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
             ts,
             fechaStr: limpiar(fechaStr) || fmtFechaCsv(ts),
             supermercado: limpiar(supermercado),
@@ -566,6 +674,7 @@
     document.getElementById('btnLimpiar').addEventListener('click', () => {
       if (confirm('¿Borrar todo el histórico local?')) {
         datos = {};
+        editandoId = null;
         localStorage.removeItem(KEY);
         render();
       }
