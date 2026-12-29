@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Histórico de Precios (CSV) cierra cámara</title>
+  <title>Histórico de Precios (CSV + WebP)</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
@@ -12,63 +12,46 @@
     body {
       font-family: system-ui, -apple-system, sans-serif;
       background: var(--bg); color: var(--text);
-      max-width: 840px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
+      max-width: 860px; margin: 1.5rem auto; padding: 0 1rem; line-height: 1.45;
     }
     .panel {
       background: var(--card); border: 1px solid var(--border);
       border-radius: 10px; padding: 1.1rem; margin-bottom: 1.1rem;
     }
     .visor-wrap {
-      position: relative;
-      display: none;
-      margin-top: 0.75rem;
-      border-radius: 8px;
-      overflow: hidden;
-      border: 2px solid var(--border);
+      position: relative; display: none; margin-top: 0.75rem;
+      border-radius: 8px; overflow: hidden; border: 2px solid var(--border);
       transition: border-color 0.2s ease, box-shadow 0.2s ease;
     }
     .visor-wrap.detectado {
       border-color: var(--ok);
       box-shadow: 0 0 0 4px rgba(34, 197, 94, 0.35);
     }
-    video {
-      width: 100%; max-height: 250px; background: #000;
-      object-fit: cover; display: block;
-    }
+    video { width: 100%; max-height: 250px; background: #000; object-fit: cover; display: block; }
     .flash-lectura {
-      position: absolute;
-      inset: 0;
-      background: rgba(34, 197, 94, 0.45);
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      font-weight: 800;
-      font-size: 1.15rem;
-      color: #fff;
+      position: absolute; inset: 0; background: rgba(34, 197, 94, 0.45);
+      display: flex; align-items: center; justify-content: center;
+      font-weight: 800; font-size: 1.15rem; color: #fff;
       text-shadow: 0 1px 4px rgba(0, 0, 0, 0.75);
-      opacity: 0;
-      pointer-events: none;
-      transition: opacity 0.2s ease;
+      opacity: 0; pointer-events: none; transition: opacity 0.2s ease;
     }
-    .visor-wrap.detectado .flash-lectura {
-      opacity: 1;
-    }
+    .visor-wrap.detectado .flash-lectura { opacity: 1; }
     .fila { display: grid; grid-template-columns: 1.6fr 1fr; gap: 0.75rem; }
     .fila-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 0.75rem; }
-    @media (max-width: 600px) {
-      .fila, .fila-3 { grid-template-columns: 1fr; }
-    }
+    @media (max-width: 600px) { .fila, .fila-3 { grid-template-columns: 1fr; } }
     label { display: block; font-size: 0.85rem; color: var(--muted); margin: 0.7rem 0 0.25rem; }
     input, select {
       width: 100%; box-sizing: border-box; background: var(--bg); color: var(--text);
       border: 1px solid var(--border); border-radius: 6px; padding: 0.6rem; font-size: 1rem;
       transition: border-color 0.25s ease, box-shadow 0.25s ease;
     }
-    input.resaltado {
-      border-color: var(--ok);
-      box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.3);
+    input.resaltado { border-color: var(--ok); box-shadow: 0 0 0 3px rgba(34, 197, 94, 0.3); }
+    .check-inline {
+      display: inline-flex; align-items: center; gap: 0.45rem;
+      font-size: 0.9rem; color: var(--text); cursor: pointer; margin: 0;
     }
-    .botones { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.85rem; }
+    .check-inline input { width: auto; margin: 0; }
+    .botones { display: flex; gap: 0.6rem; flex-wrap: wrap; margin-top: 0.85rem; align-items: center; }
     button, .btn-file {
       background: var(--accent); color: #0f172a; border: none; border-radius: 6px;
       padding: 0.6rem 0.95rem; font-weight: 700; cursor: pointer; font-size: 0.92rem;
@@ -94,7 +77,12 @@
       border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem;
       margin-top: 0.75rem; background: rgba(15, 23, 42, 0.45);
     }
-    .cab-prod { display: flex; justify-content: space-between; align-items: baseline; gap: 0.5rem; flex-wrap: wrap; }
+    .cab-prod { display: flex; justify-content: space-between; align-items: center; gap: 0.75rem; flex-wrap: wrap; }
+    .prod-izq { display: flex; align-items: center; gap: 0.7rem; }
+    .thumb {
+      width: 52px; height: 52px; object-fit: cover; border-radius: 6px;
+      border: 1px solid var(--border); background: #0b1120; flex-shrink: 0;
+    }
     .sub-prod { color: var(--muted); font-size: 0.88rem; margin-top: 0.15rem; }
     .tabla-wrap { overflow-x: auto; }
     table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.88rem; }
@@ -116,6 +104,10 @@
         <input type="file" id="inputCsv" accept=".csv,.txt" style="display:none;">
       </label>
       <button id="btnExportar" type="button" class="ok">💾 Exportar .csv</button>
+      <label class="check-inline">
+        <input type="checkbox" id="chkAutoWebp" checked>
+        Descargar .webp al leer
+      </label>
     </div>
     <p id="estado" class="estado"></p>
 
@@ -184,11 +176,15 @@
 
   <script>
     const KEY = 'historico_precios_csv_v1';
+    const DB_NAME = 'precios_webp_db_v1';
+    const STORE_IMGS = 'imagenes';
     const CABECERA_CSV = 'FechaHora;Producto;Supermercado;Cantidad;Importe;PrecioKilo;Imagen';
+
     const visorWrap = document.getElementById('visorWrap');
     const flashLectura = document.getElementById('flashLectura');
     const video = document.getElementById('video');
     const estado = document.getElementById('estado');
+    const chkAutoWebp = document.getElementById('chkAutoWebp');
     const inputCodigo = document.getElementById('codigo');
     const inputProducto = document.getElementById('producto');
     const inputCantidad = document.getElementById('cantidad');
@@ -210,8 +206,69 @@
     let stream = null;
     let escaneando = false;
     let editandoId = null;
+    let dbPromise = abrirDB();
+    const urlCache = new Map();
 
     render();
+
+    function abrirDB() {
+      return new Promise((resolve, reject) => {
+        if (!('indexedDB' in window)) return resolve(null);
+        const req = indexedDB.open(DB_NAME, 1);
+        req.onupgradeneeded = () => {
+          const db = req.result;
+          if (!db.objectStoreNames.contains(STORE_IMGS)) {
+            db.createObjectStore(STORE_IMGS);
+          }
+        };
+        req.onsuccess = () => resolve(req.result);
+        req.onerror = () => reject(req.error);
+      });
+    }
+
+    async function guardarImagenDB(clave, blob) {
+      const db = await dbPromise;
+      if (!db || !blob) return;
+      return new Promise((resolve, reject) => {
+        const tx = db.transaction(STORE_IMGS, 'readwrite');
+        tx.objectStore(STORE_IMGS).put(blob, clave);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => reject(tx.error);
+      });
+    }
+
+    async function leerImagenDB(clave) {
+      const db = await dbPromise;
+      if (!db) return null;
+      return new Promise(resolve => {
+        const tx = db.transaction(STORE_IMGS, 'readonly');
+        const req = tx.objectStore(STORE_IMGS).get(clave);
+        req.onsuccess = () => resolve(req.result || null);
+        req.onerror = () => resolve(null);
+      });
+    }
+
+    async function borrarImagenDB(clave) {
+      const db = await dbPromise;
+      if (!db) return;
+      return new Promise(resolve => {
+        const tx = db.transaction(STORE_IMGS, 'readwrite');
+        tx.objectStore(STORE_IMGS).delete(clave);
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
+
+    async function limpiarImagenesDB() {
+      const db = await dbPromise;
+      if (!db) return;
+      return new Promise(resolve => {
+        const tx = db.transaction(STORE_IMGS, 'readwrite');
+        tx.objectStore(STORE_IMGS).clear();
+        tx.oncomplete = () => resolve();
+        tx.onerror = () => resolve();
+      });
+    }
 
     function cargar() {
       try {
@@ -223,9 +280,7 @@
           }
         }
         return parsed;
-      } catch (_) {
-        return {};
-      }
+      } catch (_) { return {}; }
     }
 
     function guardarStorage() {
@@ -240,12 +295,8 @@
       const n = parseFloat(s);
       return Number.isFinite(n) && n >= 0 ? n : NaN;
     }
-    function fmtNum(n, dec = 2) {
-      return Number.isFinite(n) ? n.toFixed(dec).replace('.', ',') : '';
-    }
-    function fmtEur(n) {
-      return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' });
-    }
+    function fmtNum(n, dec = 2) { return Number.isFinite(n) ? n.toFixed(dec).replace('.', ',') : ''; }
+    function fmtEur(n) { return Number(n).toLocaleString('es-ES', { style: 'currency', currency: 'EUR' }); }
     function fmtFechaCsv(ts) {
       const d = new Date(ts);
       const p = n => String(n).padStart(2, '0');
@@ -261,8 +312,9 @@
       const p = n => String(n).padStart(2, '0');
       return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}T${p(d.getHours())}:${p(d.getMinutes())}`;
     }
+    function codigoLimpioArchivo(codigo) { return String(codigo || '').trim().replace(/[^a-zA-Z0-9_-]/g, ''); }
     function nombreImagen(codigo) {
-      const limpio = String(codigo || '').trim().replace(/[^a-zA-Z0-9_-]/g, '');
+      const limpio = codigoLimpioArchivo(codigo);
       return limpio ? `${limpio}.webp` : '';
     }
     function esc(t) {
@@ -271,6 +323,34 @@
     function escCsv(t) {
       const s = String(t ?? '');
       return /[;\n"]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+    }
+
+    function descargarBlob(blob, nombreArchivo) {
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = nombreArchivo;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    }
+
+    async function capturarFrameWebp() {
+      if (!video.videoWidth || !video.videoHeight) return null;
+      const maxAncho = 800;
+      const escala = Math.min(1, maxAncho / video.videoWidth);
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.round(video.videoWidth * escala);
+      canvas.height = Math.round(video.videoHeight * escala);
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+      return new Promise(resolve => {
+        canvas.toBlob(blob => {
+          if (blob) return resolve({ blob, ext: 'webp' });
+          // Respaldo por si el navegador no codifica WebP desde canvas
+          canvas.toBlob(pngBlob => resolve(pngBlob ? { blob: pngBlob, ext: 'png' } : null), 'image/png');
+        }, 'image/webp', 0.85);
+      });
     }
 
     function actualizarSelectores() {
@@ -344,7 +424,6 @@
         comparativa.textContent = `Último: ${fmtEur(ultimo.importe)}${ultimo.supermercado ? ` (${ultimo.supermercado})` : ''} · Mínimo: ${minTxt}`;
         return;
       }
-
       const diff = actual - ultimo.importe;
       const pct = ultimo.importe > 0 ? (diff / ultimo.importe) * 100 : 0;
       const etq = supAct ? ` en ${supAct}` : '';
@@ -394,18 +473,36 @@
       if (limpiarTexto) estado.textContent = '';
     }
 
-    function confirmarDeteccion(val) {
+    async function confirmarDeteccion(val) {
       escaneando = false;
       inputCodigo.value = val;
       flashLectura.textContent = `✓ ${val}`;
       visorWrap.classList.add('detectado');
       inputCodigo.classList.add('resaltado');
-
       if (navigator.vibrate) navigator.vibrate(70);
       emitirPitido();
 
-      estado.textContent = `✅ Leído: ${val}`;
+      const clave = norm(val);
+      const nombreWebp = nombreImagen(val);
+      const captura = await capturarFrameWebp();
+
+      if (captura && clave) {
+        await guardarImagenDB(clave, captura.blob);
+        if (urlCache.has(clave)) {
+          URL.revokeObjectURL(urlCache.get(clave));
+          urlCache.delete(clave);
+        }
+        if (chkAutoWebp.checked && nombreWebp) {
+          const archivo = captura.ext === 'webp' ? nombreWebp : `${codigoLimpioArchivo(val)}.png`;
+          descargarBlob(captura.blob, archivo);
+        }
+      }
+
+      estado.textContent = captura
+        ? `✅ Leído ${val} · Foto guardada (${nombreWebp})`
+        : `✅ Leído ${val}`;
       actualizarComparativa();
+      hidratarMiniaturas();
 
       setTimeout(() => {
         detenerCamara(false);
@@ -437,7 +534,7 @@
             if (res.length) {
               const val = String(res[0].rawValue || '').trim();
               if (val) {
-                confirmarDeteccion(val);
+                await confirmarDeteccion(val);
                 return;
               }
             }
@@ -500,7 +597,7 @@
     });
     selectOrden.addEventListener('change', render);
 
-    lista.addEventListener('click', (e) => {
+    lista.addEventListener('click', async (e) => {
       const btn = e.target.closest('button[data-accion]');
       if (!btn) return;
       const accion = btn.dataset.accion;
@@ -509,9 +606,22 @@
       const item = datos[clave];
       if (!item) return;
 
+      if (accion === 'bajar-webp') {
+        const blob = await leerImagenDB(clave);
+        if (!blob) {
+          estado.textContent = `No hay foto guardada para ${clave}.`;
+          return;
+        }
+        descargarBlob(blob, nombreImagen(item.codigoRaw || clave));
+        return;
+      }
+
       if (accion === 'borrar') {
         item.lecturas = (item.lecturas || []).filter(l => l.id !== id);
-        if (item.lecturas.length === 0) delete datos[clave];
+        if (item.lecturas.length === 0) {
+          delete datos[clave];
+          await borrarImagenDB(clave);
+        }
         if (editandoId === id) editandoId = null;
         guardarStorage();
         render();
@@ -519,33 +629,21 @@
         return;
       }
 
-      if (accion === 'editar') {
-        editandoId = id;
-        render();
-        return;
-      }
-
-      if (accion === 'cancelar') {
-        editandoId = null;
-        render();
-        return;
-      }
+      if (accion === 'editar') { editandoId = id; render(); return; }
+      if (accion === 'cancelar') { editandoId = null; render(); return; }
 
       if (accion === 'guardar-fila') {
         const fila = btn.closest('tr');
         const entry = (item.lecturas || []).find(l => l.id === id);
         if (!fila || !entry) return;
-
         const fechaVal = fila.querySelector('[name="fecha"]')?.value;
         const supVal = limpiar(fila.querySelector('[name="super"]')?.value || '');
         const cantVal = parseNum(fila.querySelector('[name="cant"]')?.value || '');
         const impVal = parseNum(fila.querySelector('[name="imp"]')?.value || '');
-
         if (!Number.isFinite(impVal)) {
           estado.textContent = 'El importe editado no es válido.';
           return;
         }
-
         const tsNuevo = fechaVal ? new Date(fechaVal).getTime() : entry.ts;
         entry.ts = Number.isFinite(tsNuevo) ? tsNuevo : entry.ts;
         entry.fechaStr = fmtFechaCsv(entry.ts);
@@ -553,15 +651,30 @@
         entry.cantidad = Number.isFinite(cantVal) ? cantVal : NaN;
         entry.importe = impVal;
         entry.precioKilo = (Number.isFinite(entry.cantidad) && entry.cantidad > 0)
-          ? (entry.importe / entry.cantidad)
-          : NaN;
-
+          ? (entry.importe / entry.cantidad) : NaN;
         editandoId = null;
         guardarStorage();
         render();
         estado.textContent = 'Apunte actualizado.';
       }
     });
+
+    async function hidratarMiniaturas() {
+      const imgs = lista.querySelectorAll('img[data-clave]');
+      for (const img of imgs) {
+        const clave = img.dataset.clave;
+        if (urlCache.has(clave)) {
+          img.src = urlCache.get(clave);
+          continue;
+        }
+        const blob = await leerImagenDB(clave);
+        if (blob) {
+          const url = URL.createObjectURL(blob);
+          urlCache.set(clave, url);
+          img.src = url;
+        }
+      }
+    }
 
     function render() {
       try {
@@ -577,6 +690,7 @@
           if (!entries.length) return '';
           const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
           const minE = obtenerMinimo(entries);
+          const imgName = nombreImagen(item.codigoRaw || clave);
           const filas = lecturasOrdenadas(entries).map(e => {
             if (e.id === editandoId) {
               return `
@@ -610,11 +724,17 @@
           return `
             <div class="producto">
               <div class="cab-prod">
-                <div>
-                  <strong>${esc(item.nombre || 'Sin nombre')}</strong>
-                  <div class="sub-prod"><code>${esc(item.codigoRaw || clave)}</code> · <code>${esc(nombreImagen(item.codigoRaw || clave))}</code></div>
+                <div class="prod-izq">
+                  <img class="thumb" data-clave="${esc(clave)}" alt="${esc(imgName)}">
+                  <div>
+                    <strong>${esc(item.nombre || 'Sin nombre')}</strong>
+                    <div class="sub-prod"><code>${esc(item.codigoRaw || clave)}</code> · <code>${esc(imgName)}</code></div>
+                  </div>
                 </div>
-                <span>Último: <strong>${esc(fmtEur(ultimo.importe))}</strong> · Mín: ${esc(fmtEur(minE.importe))}${minE.supermercado ? ` (${esc(minE.supermercado)})` : ''}</span>
+                <div style="display:flex; gap:0.5rem; align-items:center; flex-wrap:wrap;">
+                  <span>Último: <strong>${esc(fmtEur(ultimo.importe))}</strong> · Mín: ${esc(fmtEur(minE.importe))}${minE.supermercado ? ` (${esc(minE.supermercado)})` : ''}</span>
+                  <button type="button" class="mini" data-accion="bajar-webp" data-clave="${esc(clave)}">⬇ .webp</button>
+                </div>
               </div>
               <div class="tabla-wrap">
                 <table>
@@ -625,6 +745,7 @@
             </div>
           `;
         }).join('');
+        hidratarMiniaturas();
       } catch (err) {
         estado.textContent = 'Error al pintar histórico: ' + err.message;
       }
@@ -633,16 +754,13 @@
     document.getElementById('btnExportar').addEventListener('click', () => {
       const filas = [CABECERA_CSV];
       const todas = [];
-
       for (const [clave, item] of Object.entries(datos)) {
         const codigo = item.codigoRaw || clave;
         for (const e of item.lecturas || []) {
           todas.push({ codigo, nombre: item.nombre || '', entry: e });
         }
       }
-
       todas.sort((a, b) => b.entry.ts - a.entry.ts);
-
       for (const { codigo, nombre, entry: e } of todas) {
         const fecha = e.fechaStr || fmtFechaCsv(e.ts);
         const cant = Number.isFinite(e.cantidad) ? fmtNum(e.cantidad, 3) : '';
@@ -651,19 +769,86 @@
           ? fmtNum(e.precioKilo, 2)
           : (Number.isFinite(e.cantidad) && e.cantidad > 0 ? fmtNum(e.importe / e.cantidad, 2) : '');
         const img = e.imagen || nombreImagen(codigo);
-
-        filas.push([
-          escCsv(fecha),
-          escCsv(nombre),
-          escCsv(e.supermercado || ''),
-          escCsv(cant),
-          escCsv(imp),
-          escCsv(pk),
-          escCsv(img)
-        ].join(';'));
+        filas.push([escCsv(fecha), escCsv(nombre), escCsv(e.supermercado || ''), escCsv(cant), escCsv(imp), escCsv(pk), escCsv(img)].join(';'));
       }
-
       const bom = '\uFEFF';
-      const blob = new Blob([bom + filas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('
+      descargarBlob(new Blob([bom + filas.join('\n') + '\n'], { type: 'text/csv;charset=utf-8' }), `precios-${new Date().toISOString().slice(0, 10)}.csv`);
+    });
+
+    function dividirLineaCsv(linea) {
+      const res = []; let cur = ''; let enComillas = false;
+      for (let i = 0; i < linea.length; i++) {
+        const ch = linea[i];
+        if (ch === '"') {
+          if (enComillas && linea[i + 1] === '"') { cur += '"'; i++; } else enComillas = !enComillas;
+        } else if (ch === ';' && !enComillas) { res.push(cur); cur = ''; } else cur += ch;
+      }
+      res.push(cur);
+      return res;
+    }
+
+    function parseFechaCsv(str) {
+      const s = String(str || '').trim();
+      const m = s.match(/^(\d{4})-(\d{2})-(\d{2})(?:[T ](\d{2}):(\d{2})(?::(\d{2}))?)?$/);
+      if (m) return new Date(+m[1], +m[2] - 1, +m[3], +(m[4] || 0), +(m[5] || 0), +(m[6] || 0)).getTime();
+      const p = Date.parse(s);
+      return Number.isFinite(p) ? p : Date.now();
+    }
+
+    document.getElementById('inputCsv').addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      const texto = (await file.text()).replace(/^\uFEFF/, '');
+      const lineas = texto.split(/\r?\n/).map(l => l.trim()).filter(Boolean);
+      let importados = 0;
+
+      for (let i = 0; i < lineas.length; i++) {
+        const cols = dividirLineaCsv(lineas[i]);
+        if (i === 0 && cols[0].toLowerCase() === 'fechahora') continue;
+        if (cols.length < 7) continue;
+        const [fechaStr, producto, supermercado, cantStr, impStr, pkStr, imagen] = cols;
+        const importe = parseNum(impStr);
+        if (!Number.isFinite(importe)) continue;
+        const cantidad = parseNum(cantStr);
+        let precioKilo = parseNum(pkStr);
+        if (!Number.isFinite(precioKilo) && Number.isFinite(cantidad) && cantidad > 0) precioKilo = importe / cantidad;
+        const codBase = String(imagen || '').replace(/\.webp$/i, '').trim() || `item-${i}`;
+        const clave = norm(codBase);
+        const ts = parseFechaCsv(fechaStr);
+        const imgFinal = limpiar(imagen) || nombreImagen(codBase);
+
+        if (!datos[clave]) datos[clave] = { codigoRaw: codBase, nombre: '', lecturas: [] };
+        if (limpiar(producto) && !datos[clave].nombre) datos[clave].nombre = limpiar(producto);
+
+        const existe = datos[clave].lecturas.some(
+          x => x.ts === ts && Math.abs(x.importe - importe) < 0.005 && (x.supermercado || '') === limpiar(supermercado)
+        );
+        if (!existe) {
+          datos[clave].lecturas.push({
+            id: 'imp_' + ts + '_' + i + '_' + Math.random().toString(36).slice(2, 5),
+            ts, fechaStr: limpiar(fechaStr) || fmtFechaCsv(ts),
+            supermercado: limpiar(supermercado), cantidad, importe, precioKilo, imagen: imgFinal
+          });
+          importados++;
+        }
+      }
+      guardarStorage();
+      render();
+      estado.textContent = `Importadas ${importados} fila(s) desde ${file.name}.`;
+      e.target.value = '';
+    });
+
+    document.getElementById('btnLimpiar').addEventListener('click', async () => {
+      if (confirm('¿Borrar todo el histórico local y las fotos .webp guardadas?')) {
+        datos = {};
+        editandoId = null;
+        localStorage.removeItem(KEY);
+        await limpiarImagenesDB();
+        urlCache.forEach(u => URL.revokeObjectURL(u));
+        urlCache.clear();
+        render();
+      }
+    });
+  </script>
+</body>
+</html>
