@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Capturador</title>
+  <title>Histórico de Precios (CSV + WebP)</title>
   <style>
     :root {
       --bg: #0f172a; --card: #1e293b; --text: #f8fafc; --muted: #94a3b8;
@@ -69,6 +69,35 @@
     .sube { color: #fca5a5; border-color: var(--bad); }
     .baja { color: #86efac; border-color: var(--ok); }
     .igual { color: var(--muted); }
+    .resumen-detectado {
+      display: none;
+      border: 1px solid var(--accent);
+      box-shadow: 0 0 0 2px rgba(56, 189, 248, 0.16);
+    }
+    .kpis {
+      display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 0.6rem; margin-top: 0.7rem;
+    }
+    @media (max-width: 600px) { .kpis { grid-template-columns: 1fr; } }
+    .kpi {
+      background: rgba(15, 23, 42, 0.65); border: 1px solid var(--border);
+      border-radius: 7px; padding: 0.6rem 0.75rem;
+    }
+    .kpi small { color: var(--muted); display: block; font-size: 0.78rem; }
+    .kpi strong { font-size: 1.05rem; }
+    .galeria-grande {
+      display: grid; grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.75rem; margin-top: 0.85rem;
+    }
+    @media (max-width: 560px) { .galeria-grande { grid-template-columns: 1fr; } }
+    .foto-grande-box {
+      border: 1px solid var(--border); border-radius: 8px; padding: 0.45rem;
+      background: #0b1120;
+    }
+    .foto-grande {
+      width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 6px;
+      cursor: zoom-in; display: block;
+    }
     .producto {
       border: 1px solid var(--border); border-radius: 8px; padding: 0.9rem;
       margin-top: 0.75rem; background: rgba(15, 23, 42, 0.45);
@@ -86,7 +115,7 @@
     }
     .slot-thumb {
       width: 100%; aspect-ratio: 4 / 3; object-fit: cover; border-radius: 5px;
-      background: #111827; border: 1px solid rgba(148, 163, 184, 0.2);
+      background: #111827; border: 1px solid rgba(148, 163, 184, 0.2); cursor: zoom-in;
     }
     .slot-vacio {
       width: 100%; aspect-ratio: 4 / 3; border-radius: 5px;
@@ -103,6 +132,31 @@
     td.acciones { white-space: nowrap; display: flex; gap: 0.3rem; }
     tr.editando input { padding: 0.25rem 0.4rem; font-size: 0.85rem; min-width: 72px; }
     .estado { color: #fbbf24; font-size: 0.88rem; margin-top: 0.5rem; min-height: 1.2em; }
+
+    /* Visor a pantalla completa con zoom cíclico */
+    .visor-foto {
+      position: fixed; inset: 0; z-index: 9999;
+      background: rgba(2, 6, 23, 0.96);
+      display: none; flex-direction: column;
+    }
+    .visor-foto.abierto { display: flex; }
+    .visor-barra {
+      display: flex; justify-content: space-between; align-items: center;
+      padding: 0.65rem 0.9rem; background: rgba(15, 23, 42, 0.9);
+      border-bottom: 1px solid var(--border); gap: 0.5rem; flex-wrap: wrap;
+    }
+    .visor-lienzo {
+      flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center;
+      padding: 0.75rem; -webkit-overflow-scrolling: touch;
+    }
+    .visor-img {
+      max-width: 100%; max-height: 100%; object-fit: contain;
+      transform-origin: center center;
+      transition: transform 0.18s ease-out;
+      cursor: zoom-in; user-select: none;
+    }
+    .visor-img.zoom-2 { transform: scale(2); cursor: zoom-in; }
+    .visor-img.zoom-3 { transform: scale(3); cursor: zoom-out; }
   </style>
 </head>
 <body>
@@ -169,6 +223,8 @@
     </div>
   </div>
 
+  <div id="resumenDetectado" class="panel resumen-detectado"></div>
+
   <div class="panel">
     <div class="cab-prod">
       <strong>Histórico por producto</strong>
@@ -183,6 +239,19 @@
       </div>
     </div>
     <div id="lista"></div>
+  </div>
+
+  <div id="visorFoto" class="visor-foto" role="dialog" aria-modal="true">
+    <div class="visor-barra">
+      <span id="visorTitulo"><strong>Foto</strong> · <span id="visorZoomEtq">1x</span> (toca la foto para ampliar)</span>
+      <div class="botones" style="margin:0;">
+        <button id="btnZoomReset" type="button" class="sec">1x</button>
+        <button id="btnCerrarVisor" type="button">✕ Cerrar</button>
+      </div>
+    </div>
+    <div id="visorLienzo" class="visor-lienzo">
+      <img id="visorImg" class="visor-img" alt="Vista ampliada">
+    </div>
   </div>
 
   <script>
@@ -207,8 +276,14 @@
     const dlSupers = document.getElementById('dlSupers');
     const formGaleria = document.getElementById('formGaleria');
     const comparativa = document.getElementById('comparativa');
+    const resumenDetectado = document.getElementById('resumenDetectado');
     const selectOrden = document.getElementById('orden');
     const lista = document.getElementById('lista');
+
+    const visorFoto = document.getElementById('visorFoto');
+    const visorImg = document.getElementById('visorImg');
+    const visorTitulo = document.getElementById('visorTitulo');
+    const visorZoomEtq = document.getElementById('visorZoomEtq');
 
     window.addEventListener('error', e => {
       estado.textContent = 'Error JS: ' + (e.message || 'desconocido');
@@ -218,8 +293,10 @@
     let streamScan = null;
     let escaneando = false;
     let editandoId = null;
+    let claveDetectada = '';
+    let zoomNivel = 1; // 1 -> 2 -> 3 -> 1
     let ultimoCodigoAutorrellenado = '';
-    let borradorFotos = [null, null, null, null]; // { blob, ext, url }
+    let borradorFotos = [null, null, null, null];
     let dbPromise = abrirDB();
     const urlCache = new Map();
 
@@ -376,6 +453,54 @@
       return { blob: pngBlob, ext: 'png' };
     }
 
+    /* Visor pantalla completa con zoom cíclico */
+    function aplicarZoom(nivel, clientX, clientY) {
+      zoomNivel = nivel;
+      visorImg.classList.remove('zoom-2', 'zoom-3');
+      if (zoomNivel === 2) {
+        visorImg.classList.add('zoom-2');
+      } else if (zoomNivel === 3) {
+        visorImg.classList.add('zoom-3');
+      }
+      if (Number.isFinite(clientX) && Number.isFinite(clientY) && zoomNivel > 1) {
+        const rect = visorImg.getBoundingClientRect();
+        const ox = Math.max(0, Math.min(100, ((clientX - rect.left) / rect.width) * 100));
+        const oy = Math.max(0, Math.min(100, ((clientY - rect.top) / rect.height) * 100));
+        visorImg.style.transformOrigin = `${ox}% ${oy}%`;
+      } else {
+        visorImg.style.transformOrigin = 'center center';
+      }
+      visorZoomEtq.textContent = `${zoomNivel}x`;
+    }
+
+    async function abrirVisorFoto(clave, slot, titulo) {
+      const k = claveSlot(clave, slot);
+      let url = urlCache.get(k);
+      if (!url) {
+        const blob = await leerImagenDB(clave, slot);
+        if (!blob) {
+          estado.textContent = `El hueco ${slot} no tiene foto guardada.`;
+          return;
+        }
+        url = URL.createObjectURL(blob);
+        urlCache.set(k, url);
+      }
+      visorImg.src = url;
+      visorTitulo.innerHTML = `<strong>${esc(titulo || nombreImagen(clave, slot))}</strong> · <span id="visorZoomEtq">1x</span> (toca para ampliar)`;
+      aplicarZoom(1);
+      visorFoto.classList.add('abierto');
+    }
+
+    visorImg.addEventListener('click', (e) => {
+      const siguiente = zoomNivel === 1 ? 2 : (zoomNivel === 2 ? 3 : 1);
+      aplicarZoom(siguiente, e.clientX, e.clientY);
+    });
+    document.getElementById('btnZoomReset').addEventListener('click', () => aplicarZoom(1));
+    document.getElementById('btnCerrarVisor').addEventListener('click', () => {
+      visorFoto.classList.remove('abierto');
+      aplicarZoom(1);
+    });
+
     function renderFormGaleria() {
       const codBase = codigoLimpioArchivo(inputCodigo.value) || 'codigo';
       formGaleria.innerHTML = Array.from({ length: MAX_SLOTS }, (_, idx) => {
@@ -480,6 +605,67 @@
       ultimoCodigoAutorrellenado = clave;
     }
 
+    async function renderResumenDetectado() {
+      const item = datos[claveDetectada];
+      if (!claveDetectada || !item || !item.lecturas?.length) {
+        resumenDetectado.style.display = 'none';
+        resumenDetectado.innerHTML = '';
+        return;
+      }
+
+      const entries = item.lecturas;
+      const ultimo = [...entries].sort((a, b) => b.ts - a.ts)[0];
+      const minE = obtenerMinimo(entries);
+      const codVisible = item.codigoRaw || claveDetectada;
+
+      const slots = [];
+      for (let slot = 1; slot <= MAX_SLOTS; slot++) {
+        const k = claveSlot(claveDetectada, slot);
+        let url = urlCache.get(k);
+        if (!url) {
+          const blob = await leerImagenDB(claveDetectada, slot);
+          if (blob) { url = URL.createObjectURL(blob); urlCache.set(k, url); }
+        }
+        if (url) {
+          slots.push(`
+            <div class="foto-grande-box">
+              <img class="foto-grande" src="${url}" data-visor-clave="${esc(claveDetectada)}" data-visor-slot="${slot}" data-visor-titulo="${esc(nombreImagen(codVisible, slot))}" alt="${esc(nombreImagen(codVisible, slot))}">
+              <div class="slot-meta" style="margin-top:0.35rem;">${esc(nombreImagen(codVisible, slot))} · Toca para ampliar</div>
+            </div>
+          `);
+        }
+      }
+
+      resumenDetectado.innerHTML = `
+        <div class="cab-prod">
+          <div>
+            <span style="color:var(--accent); font-size:0.82rem; font-weight:700;">PRODUCTO DETECTADO</span>
+            <h3 style="margin:0.15rem 0 0;">${esc(item.nombre || 'Sin nombre')}</h3>
+            <div class="sub-prod"><code>${esc(codVisible)}</code></div>
+          </div>
+          <button type="button" class="mini" id="btnOcultarResumen">Ocultar</button>
+        </div>
+        <div class="kpis">
+          <div class="kpi"><small>Último precio</small><strong>${esc(fmtEur(ultimo.importe))}</strong><div><small>${esc(ultimo.supermercado || '—')} · ${esc(fmtFechaVista(ultimo.ts))}</small></div></div>
+          <div class="kpi"><small>Mínimo histórico</small><strong>${esc(fmtEur(minE.importe))}</strong><div><small>${esc(minE.supermercado || '—')}</small></div></div>
+          <div class="kpi"><small>Última cantidad</small><strong>${Number.isFinite(ultimo.cantidad) ? esc(fmtNum(ultimo.cantidad, 3)) : '—'}</strong><div><small>${Number.isFinite(ultimo.precioKilo) ? esc(fmtEur(ultimo.precioKilo)) + '/kg' : 'Sin €/kg'}</small></div></div>
+        </div>
+        ${slots.length ? `<div class="galeria-grande">${slots.join('')}</div>` : '<p class="sub-prod">Sin fotos guardadas para este producto.</p>'}
+      `;
+      resumenDetectado.style.display = 'block';
+    }
+
+    resumenDetectado.addEventListener('click', (e) => {
+      if (e.target.id === 'btnOcultarResumen') {
+        claveDetectada = '';
+        renderResumenDetectado();
+        return;
+      }
+      const img = e.target.closest('img[data-visor-clave]');
+      if (!img) return;
+      abrirVisorFoto(img.dataset.visorClave, Number(img.dataset.visorSlot), img.dataset.visorTitulo);
+    });
+
     function actualizarComparativa() {
       const clave = norm(inputCodigo.value);
       const item = datos[clave];
@@ -541,7 +727,7 @@
       if (limpiarTexto) estado.textContent = '';
     }
 
-    function confirmarDeteccion(val) {
+    async function confirmarDeteccion(val) {
       escaneando = false;
       inputCodigo.value = val;
       renderFormGaleria();
@@ -552,9 +738,17 @@
       emitirPitido();
 
       const clave = norm(val);
-      autorrellenarSiExiste(clave, true);
+      if (datos[clave]?.lecturas?.length) {
+        claveDetectada = clave;
+        autorrellenarSiExiste(clave, true);
+        await renderResumenDetectado();
+        estado.textContent = `✅ Leído ${val} · Resumen cargado`;
+      } else {
+        claveDetectada = '';
+        await renderResumenDetectado();
+        estado.textContent = `✅ Leído ${val}`;
+      }
       actualizarComparativa();
-      estado.textContent = datos[clave]?.lecturas?.length ? `✅ Leído ${val} · Datos previos cargados` : `✅ Leído ${val}`;
 
       setTimeout(() => {
         detenerCamaraScan(false);
@@ -585,7 +779,7 @@
             const res = await detector.detect(video);
             if (res.length) {
               const val = String(res[0].rawValue || '').trim();
-              if (val) { confirmarDeteccion(val); return; }
+              if (val) { await confirmarDeteccion(val); return; }
             }
           } catch (_) {}
           if (escaneando) requestAnimationFrame(loop);
@@ -642,6 +836,7 @@
         importe, precioKilo, imagen: imgFila
       });
 
+      claveDetectada = clave;
       guardarStorage();
       renderFormGaleria();
       render();
@@ -656,8 +851,11 @@
       inputCodigo.focus();
     });
 
-    inputCodigo.addEventListener('input', () => {
-      autorrellenarSiExiste(norm(inputCodigo.value), false);
+    inputCodigo.addEventListener('input', async () => {
+      const clave = norm(inputCodigo.value);
+      autorrellenarSiExiste(clave, false);
+      claveDetectada = datos[clave]?.lecturas?.length ? clave : '';
+      await renderResumenDetectado();
       actualizarComparativa();
       renderFormGaleria();
     });
@@ -691,6 +889,12 @@
     });
 
     lista.addEventListener('click', async (e) => {
+      const img = e.target.closest('img[data-visor-clave]');
+      if (img) {
+        abrirVisorFoto(img.dataset.visorClave, Number(img.dataset.visorSlot), img.dataset.visorTitulo);
+        return;
+      }
+
       const btn = e.target.closest('button[data-accion]');
       if (!btn) return;
       const accion = btn.dataset.accion;
@@ -720,7 +924,11 @@
 
       if (accion === 'borrar') {
         item.lecturas = (item.lecturas || []).filter(l => l.id !== id);
-        if (item.lecturas.length === 0) { delete datos[clave]; await borrarImagenesProductoDB(clave); }
+        if (item.lecturas.length === 0) {
+          delete datos[clave];
+          await borrarImagenesProductoDB(clave);
+          if (claveDetectada === clave) claveDetectada = '';
+        }
         if (editandoId === id) editandoId = null;
         guardarStorage();
         render();
@@ -766,7 +974,7 @@
           if (blob) { url = URL.createObjectURL(blob); urlCache.set(k, url); }
         }
         nodo.innerHTML = url
-          ? `<img class="slot-thumb" src="${url}" alt="${esc(nombreImagen(clave, slot))}">`
+          ? `<img class="slot-thumb" src="${url}" data-visor-clave="${esc(clave)}" data-visor-slot="${slot}" data-visor-titulo="${esc(nombreImagen(clave, slot))}" alt="${esc(nombreImagen(clave, slot))}">`
           : `<div class="slot-vacio">Hueco ${slot}<br>vacío</div>`;
       }
     }
@@ -774,6 +982,7 @@
     function render() {
       try {
         actualizarSelectores();
+        renderResumenDetectado();
         const claves = Object.keys(datos);
         if (!claves.length) {
           lista.innerHTML = '<p style="color:var(--muted); margin-top:0.75rem;">Aún no hay productos guardados.</p>';
@@ -952,6 +1161,7 @@
       if (confirm('¿Borrar todo el histórico local y las miniaturas .webp guardadas?')) {
         datos = {};
         editandoId = null;
+        claveDetectada = '';
         ultimoCodigoAutorrellenado = '';
         borradorFotos.forEach(b => b?.url && URL.revokeObjectURL(b.url));
         borradorFotos = [null, null, null, null];
